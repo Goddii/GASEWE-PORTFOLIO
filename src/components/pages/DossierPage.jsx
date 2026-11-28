@@ -1,6 +1,8 @@
 import React, { useState } from 'react';
-import { motion, useReducedMotion } from 'framer-motion';
+import { motion, AnimatePresence, useReducedMotion } from 'framer-motion';
 import { profileData } from '../../data/portfolioData';
+import Reveal from '../Reveal';
+import { DURATION, EASE, SPRING, STAGGER } from '../../motion/tokens';
 
 /**
  * DossierPage.jsx — Chapter 01
@@ -39,10 +41,11 @@ export default function DossierPage({ onNavigate }) {
       </div>
 
       {/* Full-Width Telemetry Strip */}
+      <Reveal>
       <div className="p-4 sm:p-5 rounded-xl bg-[#101419]/90 border border-white/[0.08] flex flex-wrap items-center justify-between gap-4 text-xs font-mono shadow-md">
         <div className="flex items-center gap-2.5">
           <span className="relative flex h-2.5 w-2.5">
-            <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-cyan-400 opacity-75"></span>
+            <span className="animate-ping motion-reduce:hidden absolute inline-flex h-full w-full rounded-full bg-cyan-400 opacity-75"></span>
             <span className="relative inline-flex rounded-full h-2.5 w-2.5 bg-cyan-400 shadow-[0_0_8px_#00f0ff]"></span>
           </span>
           <span className="text-slate-300">
@@ -63,13 +66,26 @@ export default function DossierPage({ onNavigate }) {
           </span>
         </div>
       </div>
+      </Reveal>
 
       {/* Main Positioning & Executive Narrative (Expansive 12-Column Grid) */}
+      <Reveal>
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-10 lg:gap-14 items-start">
-        <div className="lg:col-span-8 space-y-6">
-          <h1 className="font-display text-3xl sm:text-4xl md:text-5xl lg:text-6xl font-bold tracking-tight text-white leading-[1.12]">
-            Architecting deterministic multi-agent AI pipelines &amp; real-world fintech systems.
-          </h1>
+        <div className="lg:col-span-7 space-y-6">
+          <div className="overflow-hidden pb-1 -mb-1">
+            <motion.h1
+              initial={prefersReducedMotion ? false : { y: '106%' }}
+              animate={{ y: '0%' }}
+              transition={
+                prefersReducedMotion
+                  ? { duration: 0 }
+                  : { duration: DURATION.cinematic, ease: EASE.outExpo, delay: 0.08 }
+              }
+              className="font-display text-3xl sm:text-4xl md:text-5xl lg:text-6xl font-bold tracking-tight text-white leading-[1.12]"
+            >
+              Architecting deterministic multi-agent AI pipelines &amp; real-world fintech systems.
+            </motion.h1>
+          </div>
 
           <p className="text-slate-300 text-base sm:text-lg lg:text-xl leading-relaxed font-normal max-w-5xl">
             {profileData.executiveSummary}
@@ -101,25 +117,52 @@ export default function DossierPage({ onNavigate }) {
           </div>
         </div>
 
-        {/* Quantitative Milestone Cards */}
-        <div className="lg:col-span-4 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-1 gap-4">
-          {profileData.metrics.map((m, idx) => (
-            <div
-              key={idx}
-              className="p-5 rounded-xl bg-[#101419]/90 border border-white/[0.07] hover:border-cyan-400/40 transition-colors shadow-md"
-            >
-              <span className="block font-mono text-[10px] tracking-widest text-slate-400 uppercase mb-1.5">
-                {m.label}
-              </span>
-              <span className="block font-display text-xl sm:text-2xl font-bold text-slate-100">
-                {m.value}
-              </span>
+        {/* Living field unit + quantitative milestone cards */}
+        <div className="lg:col-span-5 space-y-3.5">
+          <motion.div
+            initial={prefersReducedMotion ? false : { opacity: 0, y: 18 }}
+            animate={{ opacity: 1, y: 0 }}
+            transition={
+              prefersReducedMotion
+                ? { duration: 0 }
+                : { duration: DURATION.slow, ease: EASE.outQuint, delay: 0.18 }
+            }
+          >
+            <div className="world-anchor world-anchor--dossier" data-world-anchor="dossier" aria-hidden="true">
+              <span className="world-anchor__label">FIELD UNIT // ON STATION 01</span>
+              <span className="world-anchor__meta">ORBITAL FRAME</span>
             </div>
-          ))}
+          </motion.div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            {profileData.metrics.map((m, idx) => (
+              <motion.div
+                key={idx}
+                initial={prefersReducedMotion ? false : { opacity: 0, x: 14 }}
+                whileInView={{ opacity: 1, x: 0 }}
+                viewport={{ once: true, amount: 0.4 }}
+                transition={
+                  prefersReducedMotion
+                    ? { duration: 0 }
+                    : { duration: DURATION.base, ease: EASE.outQuint, delay: idx * STAGGER.base }
+                }
+                className="p-3.5 rounded-lg bg-[#101419]/90 border border-white/[0.07] hover:border-cyan-400/40 transition-colors shadow-md"
+              >
+                <span className="block font-mono text-[9px] tracking-[0.16em] text-slate-400 uppercase mb-1.5">
+                  {m.label}
+                </span>
+                <span className="block font-display text-sm font-bold text-slate-100 leading-snug">
+                  {m.value}
+                </span>
+              </motion.div>
+            ))}
+          </div>
         </div>
       </div>
+      </Reveal>
 
       {/* Interactive Capabilities & Stack Pills */}
+      <Reveal>
       <div className="space-y-5 pt-8 border-t border-white/[0.08]">
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
           <div>
@@ -140,13 +183,20 @@ export default function DossierPage({ onNavigate }) {
                   key={cat.id}
                   type="button"
                   onClick={() => setSelectedCategory(cat.id)}
-                  className={`min-h-11 px-3.5 py-1.5 rounded-md text-xs font-mono tracking-wider transition-all duration-150 cursor-pointer ${
-                    isSelected
-                      ? 'bg-cyan-500/20 text-cyan-300 border border-cyan-400/40 font-medium shadow-[0_0_12px_rgba(0,240,255,0.15)]'
-                      : 'text-slate-400 hover:text-slate-200 border border-transparent'
+                  aria-pressed={isSelected}
+                  className={`relative min-h-11 px-3.5 py-1.5 rounded-md text-xs font-mono tracking-wider transition-colors duration-150 cursor-pointer border border-transparent ${
+                    isSelected ? 'text-cyan-300 font-medium' : 'text-slate-400 hover:text-slate-200'
                   }`}
                 >
-                  {cat.label}
+                  {isSelected && (
+                    <motion.span
+                      layoutId="capabilityFilter"
+                      className="absolute inset-0 rounded-md bg-cyan-500/20 border border-cyan-400/40 shadow-[0_0_12px_rgba(0,240,255,0.15)]"
+                      transition={prefersReducedMotion ? { duration: 0 } : SPRING.snap}
+                      aria-hidden="true"
+                    />
+                  )}
+                  <span className="relative z-10">{cat.label}</span>
                 </button>
               );
             })}
@@ -154,24 +204,30 @@ export default function DossierPage({ onNavigate }) {
         </div>
 
         {/* Skill Badges */}
-        <div className="flex flex-wrap gap-2.5 pt-2">
-          {displayedSkills.map((skill, index) => (
-            <motion.span
-              key={`${skill}-${index}`}
-              initial={prefersReducedMotion ? false : { opacity: 0, scale: 0.95 }}
-              animate={{ opacity: 1, scale: 1 }}
-              transition={{
-                duration: prefersReducedMotion ? 0 : 0.18,
-                delay: prefersReducedMotion ? 0 : index * 0.01,
-              }}
-              className="px-3.5 py-2 rounded-lg bg-[#161c24] border border-white/[0.08] hover:border-cyan-400/50 text-xs font-mono text-slate-200 flex items-center gap-2 group transition-colors shadow-sm"
-            >
-              <span className="w-1.5 h-1.5 rounded-full bg-cyan-400/60 group-hover:bg-cyan-400 shadow-[0_0_6px_#00f0ff]" />
-              <span>{skill}</span>
-            </motion.span>
-          ))}
+        <div className="flex flex-wrap gap-2.5 pt-2 min-h-[3rem]">
+          <AnimatePresence mode="popLayout" initial={false}>
+            {displayedSkills.map((skill, index) => (
+              <motion.span
+                key={`${selectedCategory}-${skill}`}
+                layout={!prefersReducedMotion}
+                initial={prefersReducedMotion ? false : { opacity: 0, y: 8, scale: 0.97 }}
+                animate={{ opacity: 1, y: 0, scale: 1 }}
+                exit={prefersReducedMotion ? { opacity: 0 } : { opacity: 0, scale: 0.96 }}
+                transition={{
+                  duration: prefersReducedMotion ? 0 : DURATION.quick,
+                  delay: prefersReducedMotion ? 0 : Math.min(index * STAGGER.tight, 0.18),
+                  ease: EASE.outQuint,
+                }}
+                className="px-3.5 py-2 rounded-lg bg-[#161c24] border border-white/[0.08] hover:border-cyan-400/50 text-xs font-mono text-slate-200 flex items-center gap-2 group transition-colors shadow-sm"
+              >
+                <span className="w-1.5 h-1.5 rounded-full bg-cyan-400/60 group-hover:bg-cyan-400 shadow-[0_0_6px_#00f0ff]" />
+                <span>{skill}</span>
+              </motion.span>
+            ))}
+          </AnimatePresence>
         </div>
       </div>
+      </Reveal>
     </div>
   );
 }

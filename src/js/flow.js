@@ -53,12 +53,14 @@ export function renderFlow(container, flow) {
   const caption = root.querySelector('[data-flow-caption]');
   const packet = root.querySelector('[data-packet]');
   const nodeEl = (id) => root.querySelector(`[data-node="${id}"]`);
+  const nodeEls = [...root.querySelectorAll('.flow__node')];
   let tl = null;
   let played = false;
 
   function setStatic() {
     edges.forEach((e) => { e.style.strokeDashoffset = '0'; e.classList.add('is-drawn'); });
     steps.forEach((s) => s.classList.add('is-done'));
+    gsap.set(nodeEls, { opacity: 1 });
     gsap.set(packet, { opacity: 0 });
   }
 
@@ -68,6 +70,7 @@ export function renderFlow(container, flow) {
     steps.forEach((s) => s.classList.remove('is-active', 'is-done'));
     root.querySelectorAll('.flow__node').forEach((n) => n.classList.remove('is-pulse'));
     caption.textContent = '';
+    gsap.set(nodeEls, { opacity: 1 });
     gsap.set(packet, { opacity: 0 });
   }
 
@@ -76,6 +79,9 @@ export function renderFlow(container, flow) {
     reset();
     const stage = root.querySelector('[data-flow-stage]');
     tl = gsap.timeline({ onComplete: () => { caption.textContent = ''; } });
+    // Nodes register first, then the execution path runs through them.
+    gsap.set(nodeEls, { opacity: 0 });
+    tl.to(nodeEls, { opacity: 1, duration: 0.35, stagger: 0.06, ease: 'power2.out' }, 0);
     flow.steps.forEach((s, i) => {
       const a = byId[s.from], b = byId[s.to];
       tl.add(() => {

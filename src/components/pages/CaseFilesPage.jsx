@@ -1,7 +1,11 @@
-import React, { useState } from 'react';
-import { motion, AnimatePresence } from 'framer-motion';
+import React, { useEffect, useRef, useState } from 'react';
+import { motion, AnimatePresence, useReducedMotion } from 'framer-motion';
 import { caseFiles } from '../../data/portfolioData';
 import SystemFlowDiagram from '../SystemFlowDiagram';
+import Reveal from '../Reveal';
+import CaseFileCard from '../CaseFileCard';
+import world from '../../world/worldStore';
+import { DURATION, EASE, SPRING } from '../../motion/tokens';
 
 /**
  * CaseFilesPage.jsx — Chapter 02
@@ -14,9 +18,71 @@ import SystemFlowDiagram from '../SystemFlowDiagram';
  */
 export default function CaseFilesPage() {
   const [selectedCaseSlug, setSelectedCaseSlug] = useState(null);
+  const [previewedCaseSlug, setPreviewedCaseSlug] = useState(null);
   const [filter, setFilter] = useState('all');
+  const [isTouch, setIsTouch] = useState(false);
+  const prefersReducedMotion = useReducedMotion();
+
+  useEffect(() => {
+    const touchQuery = window.matchMedia('(hover: none), (pointer: coarse)');
+    const compactQuery = window.matchMedia('(max-width: 720px)');
+    const updateTouchInput = () => {
+      setIsTouch(
+        touchQuery.matches ||
+          (navigator.maxTouchPoints > 0 && compactQuery.matches)
+      );
+    };
+
+    updateTouchInput();
+    touchQuery.addEventListener('change', updateTouchInput);
+    compactQuery.addEventListener('change', updateTouchInput);
+    return () => {
+      touchQuery.removeEventListener('change', updateTouchInput);
+      compactQuery.removeEventListener('change', updateTouchInput);
+    };
+  }, []);
 
   const selectedCase = caseFiles.find((c) => c.slug === selectedCaseSlug);
+  const indexScrollRef = useRef(0);
+  const restoreScrollRef = useRef(null);
+
+  // Keep the bench showing the opened case even when the pointer leaves it.
+  useEffect(() => () => world.set({ casePreview: null }), []);
+  useEffect(() => {
+    world.set({
+      casePreview: selectedCase
+        ? { slug: selectedCase.slug, image: selectedCase.image, name: selectedCase.name }
+        : null,
+    });
+  }, [selectedCase]);
+
+  // Opening a case pulls a new sheet: start at its top, remember where the index was.
+  const openCase = (slug) => {
+    indexScrollRef.current = window.scrollY;
+    setPreviewedCaseSlug(null);
+    setSelectedCaseSlug(slug);
+    window.scrollTo({ top: 0, behavior: 'auto' });
+  };
+
+  const closeCase = () => {
+    restoreScrollRef.current = indexScrollRef.current;
+    setPreviewedCaseSlug(null);
+    setSelectedCaseSlug(null);
+  };
+
+  // After the index sheet has re-entered, put the reader back where they left off.
+  useEffect(() => {
+    if (selectedCaseSlug !== null || restoreScrollRef.current === null) return undefined;
+    const target = restoreScrollRef.current;
+    restoreScrollRef.current = null;
+    const timer = window.setTimeout(() => {
+      window.scrollTo({
+        top: target,
+        behavior: prefersReducedMotion ? 'auto' : 'smooth',
+      });
+    }, prefersReducedMotion ? 0 : 280);
+    return () => window.clearTimeout(timer);
+  }, [selectedCaseSlug, prefersReducedMotion]);
 
   const categories = [
     { id: 'all', label: 'All Case Files' },
@@ -39,7 +105,7 @@ export default function CaseFilesPage() {
     const currentIndex = caseFiles.findIndex((c) => c.slug === currentSlug);
     const nextIndex = (currentIndex + 1) % caseFiles.length;
     setSelectedCaseSlug(caseFiles[nextIndex].slug);
-    window.scrollTo({ top: 120, behavior: 'smooth' });
+    window.scrollTo({ top: 0, behavior: prefersReducedMotion ? 'auto' : 'smooth' });
   };
 
   return (
@@ -57,6 +123,13 @@ export default function CaseFilesPage() {
         </div>
       </div>
 
+      {/* The production bench is an open page area, not a card: the single world
+          canvas shows through it and the computer sits behind the sheet. */}
+      <div className="world-anchor world-anchor--bench" data-world-anchor="casefiles" aria-hidden="true">
+        <span className="world-anchor__label">BENCH 02 // PRODUCTION ARCHIVE</span>
+        <span className="world-anchor__meta">LIVE CASE FEED</span>
+      </div>
+
       <AnimatePresence mode="wait">
         {/* ============================================================
             VIEW A: DETAILED PROJECT CASE FILE SHEET (WHEN SELECTED)
@@ -64,17 +137,21 @@ export default function CaseFilesPage() {
         {selectedCase ? (
           <motion.div
             key={selectedCase.slug}
-            initial={{ opacity: 0, y: 30 }}
-            animate={{ opacity: 1, y: 0 }}
-            exit={{ opacity: 0, y: -20 }}
-            transition={{ duration: 0.35, ease: 'easeOut' }}
+            initial={prefersReducedMotion ? false : { opacity: 0, y: 26, scale: 0.995 }}
+            animate={{ opacity: 1, y: 0, scale: 1 }}
+            exit={prefersReducedMotion ? { opacity: 1 } : { opacity: 0, y: -16 }}
+            transition={
+              prefersReducedMotion
+                ? { duration: 0 }
+                : { duration: DURATION.slow, ease: EASE.outQuint }
+            }
             className="space-y-8"
           >
             {/* Top Back Action & Telemetry */}
             <div className="flex flex-wrap items-center justify-between gap-4 pb-3 border-b border-white/[0.06]">
               <button
                 type="button"
-                onClick={() => setSelectedCaseSlug(null)}
+                onClick={closeCase}
                 className="group flex items-center gap-2 px-3 py-1.5 rounded-md bg-white/[0.05] hover:bg-white/10 border border-white/10 hover:border-cyan-400/40 text-xs font-mono text-cyan-300 transition-all cursor-pointer"
               >
                 <span className="group-hover:-translate-x-1 transition-transform">←</span>
@@ -156,9 +233,17 @@ export default function CaseFilesPage() {
             {/* Media Banner / Artifact Screenshot */}
             {selectedCase.image && (
               <div className="relative aspect-[16/9] w-full rounded-xl overflow-hidden border border-white/[0.08] bg-slate-950 shadow-2xl">
-                <img
+                <motion.img
+                  key={selectedCase.slug}
                   src={selectedCase.image}
                   alt={`${selectedCase.name} system preview`}
+                  initial={prefersReducedMotion ? false : { scale: 1.045 }}
+                  animate={{ scale: 1 }}
+                  transition={
+                    prefersReducedMotion
+                      ? { duration: 0 }
+                      : { duration: 0.7, ease: EASE.outExpo }
+                  }
                   className="w-full h-full object-cover"
                 />
                 <div className="absolute top-3 left-3 px-2.5 py-1 rounded bg-black/80 backdrop-blur-md border border-white/10 font-mono text-[10px] text-cyan-300 uppercase">
@@ -236,7 +321,7 @@ export default function CaseFilesPage() {
             <div className="pt-6 border-t border-white/[0.08] flex items-center justify-between">
               <button
                 type="button"
-                onClick={() => setSelectedCaseSlug(null)}
+                onClick={closeCase}
                 className="text-xs font-mono text-slate-400 hover:text-white flex items-center gap-1.5 cursor-pointer"
               >
                 <span>←</span>
@@ -259,20 +344,23 @@ export default function CaseFilesPage() {
              ============================================================ */
           <motion.div
             key="case-files-grid"
-            initial={{ opacity: 0 }}
+            initial={prefersReducedMotion ? false : { opacity: 0 }}
             animate={{ opacity: 1 }}
             exit={{ opacity: 0 }}
-            transition={{ duration: 0.25 }}
+            transition={{ duration: prefersReducedMotion ? 0 : 0.25 }}
             className="space-y-6"
           >
             {/* Header Description & Filter Pills */}
+            <Reveal>
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
               <div>
                 <h2 className="font-display text-2xl sm:text-3xl font-bold text-white">
                   Engineering Deployments &amp; Case Studies
                 </h2>
                 <p className="text-xs font-mono text-slate-400 mt-1">
-                  Click any case file to examine its architecture flow, live deployment, and code
+                  {isTouch
+                    ? 'Tap a case file to preview it, then open its architecture, deployment, and code'
+                    : 'Open a case file to examine its architecture flow, live deployment, and code'}
                 </p>
               </div>
 
@@ -281,97 +369,50 @@ export default function CaseFilesPage() {
                   <button
                     key={cat.id}
                     type="button"
-                    onClick={() => setFilter(cat.id)}
-                    className={`px-3 py-1 rounded text-xs font-mono tracking-wider transition-all duration-150 cursor-pointer ${
+                    onClick={() => {
+                      setFilter(cat.id);
+                      setPreviewedCaseSlug(null);
+                    }}
+                    aria-pressed={filter === cat.id}
+                    className={`relative min-h-11 px-3 py-1 rounded text-xs font-mono tracking-wider transition-colors duration-150 cursor-pointer border border-transparent ${
                       filter === cat.id
-                        ? 'bg-cyan-500/20 text-cyan-300 border border-cyan-400/40 font-medium'
-                        : 'text-slate-400 hover:text-slate-200 border border-transparent'
+                        ? 'text-cyan-300 font-medium'
+                        : 'text-slate-400 hover:text-slate-200'
                     }`}
                   >
-                    {cat.label}
+                    {filter === cat.id && (
+                      <motion.span
+                        layoutId="caseFilter"
+                        className="absolute inset-0 rounded bg-cyan-500/20 border border-cyan-400/40"
+                        transition={prefersReducedMotion ? { duration: 0 } : SPRING.snap}
+                        aria-hidden="true"
+                      />
+                    )}
+                    <span className="relative z-10">{cat.label}</span>
                   </button>
                 ))}
               </div>
             </div>
+            </Reveal>
 
             {/* 2-Column Grid of Project Cards */}
             <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
-              {filteredCases.map((caseItem) => (
-                <article
-                  key={caseItem.slug}
-                  onClick={() => setSelectedCaseSlug(caseItem.slug)}
-                  className="group rounded-xl bg-[#14181f] border border-white/[0.08] hover:border-cyan-400/50 overflow-hidden flex flex-col justify-between transition-all duration-200 hover:-translate-y-1 shadow-xl cursor-pointer"
-                >
-                  <div>
-                    {/* Thumbnail & Badges */}
-                    <div className="relative aspect-[16/9] w-full overflow-hidden bg-slate-950 border-b border-white/[0.06]">
-                      <img
-                        src={caseItem.image}
-                        alt={caseItem.name}
-                        loading="lazy"
-                        className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-500"
-                      />
-                      <div className="absolute top-3 left-3 px-2 py-0.5 rounded bg-black/80 backdrop-blur-md border border-white/10 font-mono text-[10px] text-cyan-300 uppercase">
-                        {caseItem.id}
-                      </div>
-                      {caseItem.award && (
-                        <div className="absolute top-3 right-3 px-2.5 py-0.5 rounded bg-cyan-500/20 backdrop-blur-md border border-cyan-400/40 font-mono text-[10px] text-cyan-300 font-semibold uppercase flex items-center gap-1.5 shadow-[0_0_10px_rgba(0,240,255,0.2)]">
-                          <span>🏆</span>
-                          <span>1st Place National</span>
-                        </div>
-                      )}
-                      {caseItem.live && (
-                        <div className="absolute bottom-3 right-3 px-2 py-0.5 rounded bg-cyan-950/80 backdrop-blur-md border border-cyan-400/40 font-mono text-[10px] text-cyan-300 font-medium flex items-center gap-1.5">
-                          <span className="w-1.5 h-1.5 rounded-full bg-cyan-400 animate-pulse" />
-                          <span>LIVE SITE</span>
-                        </div>
-                      )}
-                    </div>
-
-                    {/* Card Content */}
-                    <div className="p-5 space-y-3">
-                      <div className="flex items-start justify-between gap-2">
-                        <h3 className="font-display text-xl font-bold text-white group-hover:text-cyan-300 transition-colors">
-                          {caseItem.name}
-                        </h3>
-                        <span className="font-mono text-[10px] px-2 py-0.5 rounded bg-white/[0.05] text-slate-400 uppercase">
-                          {caseItem.category}
-                        </span>
-                      </div>
-
-                      <p className="text-slate-300 text-sm leading-relaxed line-clamp-2">
-                        {caseItem.tagline}
-                      </p>
-
-                      <div className="flex flex-wrap gap-1.5 pt-1">
-                        {caseItem.stack.slice(0, 4).map((tech) => (
-                          <span
-                            key={tech}
-                            className="px-2 py-0.5 rounded bg-[#1c232d] text-[11px] font-mono text-slate-300 border border-white/5"
-                          >
-                            {tech}
-                          </span>
-                        ))}
-                        {caseItem.stack.length > 4 && (
-                          <span className="px-1.5 py-0.5 rounded text-[10px] font-mono text-slate-500">
-                            +{caseItem.stack.length - 4}
-                          </span>
-                        )}
-                      </div>
-                    </div>
-                  </div>
-
-                  {/* Card Bottom: Open Detail Indicator */}
-                  <div className="px-5 py-3 border-t border-white/[0.06] bg-[#101419] flex items-center justify-between text-xs font-mono">
-                    <span className="text-cyan-400 group-hover:underline flex items-center gap-1.5 font-medium">
-                      <span>Open Case Study &amp; System Flow</span>
-                      <span className="group-hover:translate-x-1 transition-transform">→</span>
-                    </span>
-                    <span className="text-slate-500">
-                      {caseItem.flow ? '⚡ Interactive Flow' : 'Verified Code'}
-                    </span>
-                  </div>
-                </article>
+              {filteredCases.map((caseItem, index) => (
+                <Reveal key={caseItem.slug} delay={Math.min(index * 0.04, 0.2)}>
+                  <CaseFileCard
+                    caseItem={caseItem}
+                    isTouch={isTouch}
+                    isPreviewed={previewedCaseSlug === caseItem.slug}
+                    previewId={`case-preview-${caseItem.slug}`}
+                    reducedMotion={prefersReducedMotion}
+                    onTogglePreview={() =>
+                      setPreviewedCaseSlug(
+                        previewedCaseSlug === caseItem.slug ? null : caseItem.slug
+                      )
+                    }
+                    onOpen={() => openCase(caseItem.slug)}
+                  />
+                </Reveal>
               ))}
             </div>
           </motion.div>

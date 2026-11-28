@@ -1,10 +1,15 @@
-import React, { useState, useEffect } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { chapters, profileData } from '../data/portfolioData';
 import DossierPage from './pages/DossierPage';
 import CaseFilesPage from './pages/CaseFilesPage';
 import CredentialsPage from './pages/CredentialsPage';
 import DispatchPage from './pages/DispatchPage';
+import useMotionPreferences from '../motion/useMotionPreferences';
+import usePointerDepth from '../motion/usePointerDepth';
+import { DURATION, EASE, SPRING } from '../motion/tokens';
+import world from '../world/worldStore';
+import { modelCredits } from '../data/modelCredits';
 
 /**
  * DossierStage.jsx
@@ -16,28 +21,60 @@ import DispatchPage from './pages/DispatchPage';
  */
 export default function DossierStage({ onReplayIntro }) {
   const [activeTab, setActiveTab] = useState('dossier');
-  const [isTransitioning, setIsTransitioning] = useState(false);
-  const [prefersReducedMotion, setPrefersReducedMotion] = useState(false);
+  const [pageTurnKey, setPageTurnKey] = useState(0);
+  const [skipMotion, setSkipMotion] = useState(world.state.skipMotion);
+  const pageTurnTimer = useRef(null);
+  const { reducedMotion: prefersReducedMotion, isCompact, isTouch } = useMotionPreferences();
+  const isMobile = isCompact;
 
-  // Check prefers-reduced-motion
+  // Gentle depth on the fixed interior — pointer only, never on touch/reduced motion
+  const { ref: backdropRef, pointerProps } = usePointerDepth({
+    maxTilt: 0.7,
+    maxShift: 5,
+    disabled: prefersReducedMotion || isTouch,
+  });
+
   useEffect(() => {
-    const mq = window.matchMedia('(prefers-reduced-motion: reduce)');
-    setPrefersReducedMotion(mq.matches);
-    const listener = (e) => setPrefersReducedMotion(e.matches);
-    mq.addEventListener('change', listener);
-    return () => mq.removeEventListener('change', listener);
+    world.setTab(activeTab);
+  }, [activeTab]);
+
+  useEffect(() => () => {
+    window.clearTimeout(pageTurnTimer.current);
   }, []);
 
-  // Safe tab selection with transition lock to prevent rapid-click glitches
-  const handleSelectTab = (tabKey) => {
-    if (tabKey === activeTab || isTransitioning) return;
-    setIsTransitioning(true);
+  const commitTab = (tabKey) => {
     setActiveTab(tabKey);
+    world.setTab(tabKey);
+    window.scrollTo({
+      top: 0,
+      behavior: prefersReducedMotion || skipMotion ? 'auto' : 'smooth',
+    });
+  };
+
+  // Immediate navigation. The sheet turn is purely decorative and does not
+  // wait for, or reserve, the robot: the tab commits on the click, and the
+  // robot resumes its own life after the page swap.
+  const handleSelectTab = (tabKey) => {
+    if (tabKey === activeTab) return;
+    commitTab(tabKey);
+
+    if (!(prefersReducedMotion || skipMotion)) {
+      world.requestPageTurn(tabKey);
+      setPageTurnKey((key) => key + 1);
+      pageTurnTimer.current = window.setTimeout(() => {
+        setPageTurnKey(0);
+        world.clearPageTurn();
+      }, 700);
+    }
+  };
+
+  const toggleMotion = () => {
+    const next = !skipMotion;
+    setSkipMotion(next);
+    world.set({ skipMotion: next });
   };
 
   const handleTabKeyDown = (event) => {
-    if (isTransitioning) return;
-
     const currentIndex = chapters.findIndex((chapter) => chapter.key === activeTab);
     let nextIndex = currentIndex;
 
@@ -56,47 +93,61 @@ export default function DossierStage({ onReplayIntro }) {
   // Physical Page Motion Variants (Tucking into & Pulling out of the dossier sleeve)
   const pageVariants = prefersReducedMotion
     ? {
-        initial: { opacity: 0 },
-        animate: { opacity: 1, transition: { duration: 0.2 } },
-        exit: { opacity: 0, transition: { duration: 0.15 } },
+        animate: { opacity: 1, transition: { duration: 0 } },
+        exit: { opacity: 1, transition: { duration: 0 } },
+      }
+    : isMobile
+    ? {
+        initial: { y: 16, opacity: 0 },
+        animate: {
+          y: 0,
+          opacity: 1,
+          transition: { duration: DURATION.quick, ease: EASE.outQuint },
+        },
+        exit: {
+          y: 10,
+          opacity: 0,
+          transition: { duration: 0.12, ease: EASE.in },
+        },
       }
     : {
         // Page slides UP out of the dossier pocket slot into reading elevation
         initial: {
-          y: 80,
-          scale: 0.98,
+          y: 64,
+          scale: 0.985,
           opacity: 0,
         },
         animate: {
           y: 0,
           scale: 1,
           opacity: 1,
-          transition: {
-            type: 'spring',
-            stiffness: 280,
-            damping: 28,
-            mass: 0.85,
-          },
+          transition: SPRING.sheet,
         },
         // Page visibly slides DOWN back into the dossier pocket before exit
         exit: {
-          y: 70,
-          scale: 0.98,
+          y: 52,
+          scale: 0.99,
           opacity: 0,
           transition: {
-            duration: 0.26,
-            ease: [0.32, 0, 0.67, 0], // accelerating tuck-in
+            duration: 0.24,
+            ease: EASE.in,
           },
         },
       };
 
   return (
-    <div className="relative min-h-screen w-full bg-[#0c0f12] text-slate-100 flex flex-col justify-between selection:bg-cyan-500/30 selection:text-cyan-200 overflow-x-hidden">
+    <div
+      {...pointerProps}
+      className="relative min-h-screen w-full bg-[#0c0f12] text-slate-100 flex flex-col justify-between selection:bg-cyan-500/30 selection:text-cyan-200 overflow-x-hidden"
+    >
       
       {/* ============================================================
           PERFECTLY FITTED DOSSIER INTERIOR BACKGROUND HOUSING
           ============================================================ */}
-      <div className="fixed inset-0 pointer-events-none z-0 overflow-hidden bg-[#0c0f12]">
+      <div
+        ref={backdropRef}
+        className={`fixed inset-0 pointer-events-none z-0 overflow-hidden bg-[#0c0f12] depth depth--backdrop ${prefersReducedMotion ? '' : 'depth--slide'}`}
+      >
         {/* Authentic high-res render of the open dossier interior */}
         <img
           src="/dossier-interior.jpg"
@@ -154,6 +205,21 @@ export default function DossierStage({ onReplayIntro }) {
               <span className="hidden sm:inline">Replay Intro</span>
             </button>
 
+            <button
+              type="button"
+              onClick={toggleMotion}
+              aria-pressed={skipMotion}
+              title="Skip field-unit and page-turn animation"
+              className={`flex min-h-11 items-center gap-1.5 px-3 text-xs font-mono border rounded transition-all duration-150 cursor-pointer ${
+                skipMotion
+                  ? 'text-cyan-300 border-cyan-400/40 bg-cyan-500/10'
+                  : 'text-slate-500 hover:text-slate-300 border-white/10 bg-white/[0.02]'
+              }`}
+            >
+              <span aria-hidden="true">{skipMotion ? '▶' : '⏸'}</span>
+              <span className="hidden md:inline">MOTION {skipMotion ? 'OFF' : 'ON'}</span>
+            </button>
+
             <a
               href={profileData.cvPath}
               download
@@ -169,7 +235,7 @@ export default function DossierStage({ onReplayIntro }) {
       {/* ============================================================
           EXPANSIVE DOSSIER CHASSIS & DOCUMENT CHAMBER
           ============================================================ */}
-      <main className="relative z-10 max-w-[1720px] w-full mx-auto px-2 sm:px-6 md:px-8 lg:px-12 py-5 sm:py-8 flex-1 flex flex-col justify-start">
+      <main className="relative max-w-[1720px] w-full mx-auto px-2 sm:px-6 md:px-8 lg:px-12 py-5 sm:py-8 flex-1 flex flex-col justify-start">
         
         {/* DOSSIER FOLDER HOUSING */}
         <div className="w-full relative flex flex-col">
@@ -205,7 +271,11 @@ export default function DossierStage({ onReplayIntro }) {
                     <motion.div
                       layoutId="activeTabUnderline"
                       className="absolute top-0 left-0 right-0 h-[2.5px] bg-cyan-400 shadow-[0_0_12px_#00f0ff]"
-                      transition={{ type: 'spring', stiffness: 380, damping: 30 }}
+                      transition={
+                        prefersReducedMotion
+                          ? { duration: 0 }
+                          : { type: 'spring', stiffness: 380, damping: 30 }
+                      }
                     />
                   )}
 
@@ -225,8 +295,12 @@ export default function DossierStage({ onReplayIntro }) {
           </div>
 
           {/* PHYSICAL DOSSIER CHAMBER & FULL-WIDTH ACTIVE SHEET */}
-          <div className="relative w-full rounded-b-2xl rounded-tr-2xl bg-[#0f1318]/96 border border-white/[0.12] shadow-[0_30px_90px_rgba(0,0,0,0.95)] p-2 sm:p-5 md:p-7 overflow-hidden min-h-[640px]">
-            
+          <div className="relative w-full rounded-b-2xl rounded-tr-2xl border border-white/[0.12] shadow-[0_30px_90px_rgba(0,0,0,0.95)] p-2 sm:p-5 md:p-7 min-h-[640px]">
+            {/* The paper itself sits under the persistent world. Content above it
+                is z-10, so stations pass behind cards and copy but remain visible
+                in the open page areas. */}
+            <div className="absolute inset-0 rounded-b-2xl rounded-tr-2xl bg-[#0f1318]/96 pointer-events-none" aria-hidden="true" />
+
             {/* Dossier Interior Technical Graphic Accents */}
             <div className="absolute top-3.5 right-6 font-mono text-[9px] text-slate-600 tracking-widest uppercase pointer-events-none select-none hidden sm:block">
               DOSSIER FILE // ODHIAMBO-KE-SYS
@@ -237,10 +311,7 @@ export default function DossierStage({ onReplayIntro }) {
 
             {/* Active Physical Page Sheet with Store/Reveal Choreography */}
             <div className="relative w-full min-h-full">
-              <AnimatePresence
-                mode="wait"
-                onExitComplete={() => setIsTransitioning(false)}
-              >
+              <AnimatePresence mode="wait">
                 <motion.div
                   id="chapter-page"
                   role="tabpanel"
@@ -248,17 +319,40 @@ export default function DossierStage({ onReplayIntro }) {
                   aria-labelledby={`chapter-tab-${activeTab}`}
                   key={activeTab}
                   variants={pageVariants}
-                  initial="initial"
+                  initial={prefersReducedMotion ? false : 'initial'}
                   animate="animate"
                   exit="exit"
-                  className="w-full rounded-xl bg-[#14181f]/98 border border-white/[0.1] shadow-[0_20px_50px_-10px_rgba(0,0,0,0.85)] p-4 sm:p-10 lg:p-12 relative overflow-hidden"
-                  style={{
-                    backgroundImage:
-                      'linear-gradient(180deg, rgba(255,255,255,0.02) 0%, rgba(255,255,255,0) 100%)',
-                  }}
+                  className="w-full rounded-xl bg-transparent border border-white/[0.1] shadow-[0_20px_50px_-10px_rgba(0,0,0,0.85)] p-4 sm:p-10 lg:p-12 relative z-10 overflow-hidden"
+                  data-world-corner
                 >
-                  {/* Subtle Top Paper Edge Binding Line */}
-                  <div className="absolute top-0 left-0 right-0 h-[1.5px] bg-gradient-to-r from-transparent via-cyan-400/40 to-transparent" />
+                  {/* Chapter seam: redrawn each time a sheet is pulled out */}
+                  <motion.div
+                    key={`seam-${activeTab}`}
+                    initial={prefersReducedMotion ? false : { scaleX: 0, opacity: 0.2 }}
+                    animate={{ scaleX: 1, opacity: 1 }}
+                    transition={
+                      prefersReducedMotion
+                        ? { duration: 0 }
+                        : { duration: DURATION.slow, ease: EASE.outExpo, delay: 0.08 }
+                    }
+                    className="absolute top-0 left-0 right-0 h-[1.5px] origin-left bg-gradient-to-r from-transparent via-cyan-400/80 to-transparent"
+                  />
+
+                  {/* Chapter stamp — the same frame, a new sheet */}
+                  <motion.div
+                    key={`stamp-${activeTab}`}
+                    initial={prefersReducedMotion ? false : { opacity: 0, x: 8 }}
+                    animate={{ opacity: 1, x: 0 }}
+                    transition={
+                      prefersReducedMotion
+                        ? { duration: 0 }
+                        : { duration: DURATION.base, ease: EASE.outQuint, delay: 0.16 }
+                    }
+                    aria-hidden="true"
+                    className="absolute bottom-3 right-5 hidden lg:block font-mono text-[9px] tracking-[0.24em] text-slate-600 uppercase select-none pointer-events-none"
+                  >
+                    FILE {chapters.find((c) => c.key === activeTab)?.id} / 04 · {activeTab}
+                  </motion.div>
 
                   {/* Render the Active Chapter Page Component (Expansive Full Width) */}
                   {activeTab === 'dossier' && (
@@ -276,6 +370,14 @@ export default function DossierStage({ onReplayIntro }) {
               className="absolute bottom-0 left-0 right-0 h-6 sm:h-10 pointer-events-none bg-gradient-to-t from-[#0e1217] via-[#0e1217]/95 to-transparent border-t border-white/[0.05] z-20"
               aria-hidden="true"
             />
+
+            {pageTurnKey > 0 && (
+              <div className="page-turn" key={pageTurnKey} aria-hidden="true">
+                <div className="page-turn__face page-turn__face--front" />
+                <div className="page-turn__face page-turn__face--back" />
+                <span className="page-turn__grain" />
+              </div>
+            )}
           </div>
         </div>
       </main>
@@ -288,7 +390,7 @@ export default function DossierStage({ onReplayIntro }) {
           <div>
             © {new Date().getFullYear()} Godwin Otieno Odhiambo · Nairobi, Kenya.
           </div>
-          <div className="flex items-center gap-4">
+          <div className="flex flex-wrap items-center justify-center gap-3 sm:gap-4">
             <button
               type="button"
               onClick={onReplayIntro}
@@ -300,6 +402,26 @@ export default function DossierStage({ onReplayIntro }) {
             <span>·</span>
             <span>EXPANSIVE PHYSICAL DOSSIER v2.7</span>
           </div>
+        </div>
+        <div className="max-w-[1720px] w-full mx-auto px-4 sm:px-8 lg:px-12 pb-5 text-[9px] font-mono leading-relaxed text-slate-600">
+          <span className="text-slate-500 uppercase tracking-wider">3D credits // </span>
+          {modelCredits.filter((credit) => credit.author).map((credit, i) => (
+            <span key={credit.title}>
+              {i > 0 && <span className="text-slate-700"> · </span>}
+              {credit.author ? (
+                <a href={credit.authorUrl} target="_blank" rel="noopener noreferrer" className="hover:text-cyan-400 transition-colors">
+                  {credit.title} — {credit.author}
+                </a>
+              ) : (
+                <span>{credit.title} (licence pending)</span>
+              )}
+              {credit.licenseUrl ? (
+                <a href={credit.licenseUrl} target="_blank" rel="noopener noreferrer" className="hover:text-cyan-400 transition-colors">
+                  {' '}[{credit.license}]
+                </a>
+              ) : null}
+            </span>
+          ))}
         </div>
       </footer>
     </div>

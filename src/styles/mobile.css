@@ -27,9 +27,57 @@
   overscroll-behavior-x: contain;
 }
 
+.case-file-card {
+  border-color: rgba(255, 255, 255, 0.08);
+  transition:
+    border-color 180ms ease,
+    background-color 180ms ease;
+}
+
+.case-file-card__image {
+  transform: scale(1);
+  transition: transform 320ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.case-file-card__preview {
+  will-change: height, opacity;
+}
+
+.case-file-card__action {
+  touch-action: manipulation;
+}
+
+.case-file-card__action:focus-visible {
+  outline: 2px solid var(--id-accent);
+  outline-offset: 3px;
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .case-file-card:hover {
+    border-color: rgba(0, 240, 255, 0.5);
+    background-color: #171d25;
+  }
+
+  .case-file-card:hover .case-file-card__image {
+    transform: scale(1.04);
+  }
+
+  .case-file-card:hover .case-file-card__title,
+  .case-file-card__action:hover {
+    color: #67e8f9;
+  }
+}
+
 @media (min-width: 640px) {
   .intro-stage__skip {
     top: max(1.25rem, env(safe-area-inset-top));
     right: max(1.5rem, env(safe-area-inset-right));
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .case-file-card,
+  .case-file-card__image {
+    transition: none;
   }
 }

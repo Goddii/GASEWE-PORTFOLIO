@@ -1,5 +1,10 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
+import { motion } from 'framer-motion';
 import { profileData } from '../../data/portfolioData';
+import Reveal from '../Reveal';
+import useMotionPreferences from '../../motion/useMotionPreferences';
+import { DURATION, EASE } from '../../motion/tokens';
+import world from '../../world/worldStore';
 
 /**
  * DispatchPage.jsx — Chapter 04
@@ -11,6 +16,11 @@ export default function DispatchPage() {
   const [formData, setFormData] = useState({ name: '', email: '', subject: '', message: '' });
   const [submitted, setSubmitted] = useState(false);
   const [isSubmitting, setIsSubmitting] = useState(false);
+  const { reducedMotion } = useMotionPreferences();
+
+  useEffect(() => () => {
+    world.set({ focusedField: null, isTyping: false });
+  }, []);
 
   const handleCopy = async () => {
     try {
@@ -22,15 +32,28 @@ export default function DispatchPage() {
     }
   };
 
+  const updateField = (field, value) => {
+    const next = { ...formData, [field]: value };
+    setFormData(next);
+    world.set({
+      dispatch: next,
+      isTyping: true,
+      focusedField: field,
+      dispatchStatus: 'idle',
+    });
+  };
+
   const handleSubmit = (e) => {
     e.preventDefault();
     if (!formData.name || !formData.email || !formData.message) return;
     setIsSubmitting(true);
+    world.set({ dispatch: formData, dispatchStatus: 'submitting', isTyping: false, focusedField: null });
 
     // Simulate clean dispatch transmission
     setTimeout(() => {
       setIsSubmitting(false);
       setSubmitted(true);
+      world.set({ dispatchStatus: 'sent' });
     }, 700);
   };
 
@@ -51,7 +74,8 @@ export default function DispatchPage() {
 
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-8">
         {/* Left Column: Direct Message Form */}
-        <div className="lg:col-span-7 space-y-5">
+        <Reveal className="lg:col-span-7">
+        <div className="space-y-5">
           <div>
             <h2 className="font-display text-2xl sm:text-3xl font-bold text-white">
               Transmit an Engineering Brief
@@ -62,9 +86,25 @@ export default function DispatchPage() {
           </div>
 
           {submitted ? (
-            <div className="p-6 rounded-xl bg-cyan-950/20 border border-cyan-400/40 text-center space-y-3">
-              <span className="w-8 h-8 rounded-full bg-cyan-400/20 text-cyan-400 inline-flex items-center justify-center font-mono text-base">
-                ✓
+            <motion.div
+              initial={reducedMotion ? false : { opacity: 0, y: 12, scale: 0.99 }}
+              animate={{ opacity: 1, y: 0, scale: 1 }}
+              transition={{ duration: reducedMotion ? 0 : DURATION.slow, ease: EASE.outQuint }}
+              className="p-6 rounded-xl bg-cyan-950/20 border border-cyan-400/40 text-center space-y-3"
+            >
+              <span className="w-9 h-9 rounded-full bg-cyan-400/15 border border-cyan-400/30 text-cyan-300 inline-flex items-center justify-center">
+                <svg viewBox="0 0 24 24" className="w-4 h-4" fill="none" aria-hidden="true">
+                  <motion.path
+                    d="M5 12.5l4.2 4.2L19 7"
+                    stroke="currentColor"
+                    strokeWidth="2"
+                    strokeLinecap="round"
+                    strokeLinejoin="round"
+                    initial={reducedMotion ? false : { pathLength: 0 }}
+                    animate={{ pathLength: 1 }}
+                    transition={{ duration: reducedMotion ? 0 : 0.45, delay: reducedMotion ? 0 : 0.12, ease: EASE.outQuint }}
+                  />
+                </svg>
               </span>
               <h3 className="font-display text-lg font-bold text-white">
                 Dispatch Transmitted Successfully
@@ -77,12 +117,18 @@ export default function DispatchPage() {
                 onClick={() => {
                   setSubmitted(false);
                   setFormData({ name: '', email: '', subject: '', message: '' });
+                  world.set({
+                    dispatch: { name: '', email: '', subject: '', message: '' },
+                    dispatchStatus: 'idle',
+                    isTyping: false,
+                    focusedField: null,
+                  });
                 }}
                 className="mt-2 px-4 py-1.5 rounded text-xs font-mono text-cyan-300 hover:underline"
               >
                 Send another dispatch →
               </button>
-            </div>
+            </motion.div>
           ) : (
             <form onSubmit={handleSubmit} className="space-y-4">
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
@@ -95,7 +141,9 @@ export default function DispatchPage() {
                     type="text"
                     required
                     value={formData.name}
-                    onChange={(e) => setFormData({ ...formData, name: e.target.value })}
+                    onChange={(e) => updateField('name', e.target.value)}
+                    onFocus={() => world.set({ focusedField: 'name', isTyping: true })}
+                    onBlur={() => world.set({ focusedField: null, isTyping: false })}
                     placeholder="e.g. Elena Vance"
                     className="w-full px-3.5 py-2.5 rounded-lg bg-[#101419] border border-white/10 focus:border-cyan-400 text-sm text-slate-100 placeholder:text-slate-600 outline-none transition-colors"
                   />
@@ -110,7 +158,9 @@ export default function DispatchPage() {
                     type="email"
                     required
                     value={formData.email}
-                    onChange={(e) => setFormData({ ...formData, email: e.target.value })}
+                    onChange={(e) => updateField('email', e.target.value)}
+                    onFocus={() => world.set({ focusedField: 'email', isTyping: true })}
+                    onBlur={() => world.set({ focusedField: null, isTyping: false })}
                     placeholder="name@company.com"
                     className="w-full px-3.5 py-2.5 rounded-lg bg-[#101419] border border-white/10 focus:border-cyan-400 text-sm text-slate-100 placeholder:text-slate-600 outline-none transition-colors"
                   />
@@ -125,7 +175,9 @@ export default function DispatchPage() {
                   id="subject"
                   type="text"
                   value={formData.subject}
-                  onChange={(e) => setFormData({ ...formData, subject: e.target.value })}
+                  onChange={(e) => updateField('subject', e.target.value)}
+                  onFocus={() => world.set({ focusedField: 'subject', isTyping: true })}
+                  onBlur={() => world.set({ focusedField: null })}
                   placeholder="e.g. Full-Stack Role / AI Automation Build"
                   className="w-full px-3.5 py-2.5 rounded-lg bg-[#101419] border border-white/10 focus:border-cyan-400 text-sm text-slate-100 placeholder:text-slate-600 outline-none transition-colors"
                 />
@@ -140,7 +192,9 @@ export default function DispatchPage() {
                   required
                   rows={4}
                   value={formData.message}
-                  onChange={(e) => setFormData({ ...formData, message: e.target.value })}
+                  onChange={(e) => updateField('message', e.target.value)}
+                  onFocus={() => world.set({ focusedField: 'message', isTyping: true })}
+                  onBlur={() => world.set({ focusedField: null })}
                   placeholder="Describe your architecture requirements, timeline, or team role..."
                   className="w-full px-3.5 py-2.5 rounded-lg bg-[#101419] border border-white/10 focus:border-cyan-400 text-sm text-slate-100 placeholder:text-slate-600 outline-none transition-colors resize-none"
                 />
@@ -151,15 +205,30 @@ export default function DispatchPage() {
                 disabled={isSubmitting}
                 className="w-full sm:w-auto px-6 py-2.5 rounded-md bg-cyan-500 hover:bg-cyan-400 text-slate-950 font-mono text-xs sm:text-sm font-semibold tracking-wider uppercase transition-all duration-150 flex items-center justify-center gap-2 shadow-[0_0_20px_rgba(0,240,255,0.25)] disabled:opacity-50"
               >
+                {isSubmitting && (
+                  <motion.span
+                    aria-hidden="true"
+                    className="w-3 h-3 rounded-full border-2 border-slate-900/30 border-t-slate-900"
+                    animate={reducedMotion ? undefined : { rotate: 360 }}
+                    transition={{ repeat: Infinity, duration: 0.7, ease: 'linear' }}
+                  />
+                )}
                 <span>{isSubmitting ? 'Transmitting...' : 'Dispatch Message'}</span>
-                <span>→</span>
+                <span aria-hidden="true">→</span>
               </button>
             </form>
           )}
         </div>
+        </Reveal>
 
         {/* Right Column: Direct Endpoints */}
-        <div className="lg:col-span-5 space-y-5">
+        <Reveal className="lg:col-span-5" delay={0.06}>
+        <div className="space-y-5">
+          <div className="world-anchor world-anchor--uplink" data-world-anchor="dispatch" aria-hidden="true">
+            <span className="world-anchor__label">UPLINK 04 // HOLO-DESK</span>
+            <span className="world-anchor__meta">LIVE TYPEFEED</span>
+          </div>
+
           <div>
             <h3 className="font-display text-xl font-bold text-white">
               Direct Communication Endpoints
@@ -230,6 +299,7 @@ export default function DispatchPage() {
             <div>Equipped for high-bandwidth remote collaboration across EU, US, and African timezones.</div>
           </div>
         </div>
+        </Reveal>
       </div>
     </div>
   );

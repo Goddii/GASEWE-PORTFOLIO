@@ -1,6 +1,9 @@
 import React, { useState } from 'react';
-import { motion, AnimatePresence } from 'framer-motion';
+import { motion, AnimatePresence, useReducedMotion } from 'framer-motion';
 import { profileData } from '../../data/portfolioData';
+import Reveal from '../Reveal';
+import { DURATION, EASE, STAGGER } from '../../motion/tokens';
+import world from '../../world/worldStore';
 
 /**
  * CredentialsPage.jsx — Chapter 03
@@ -9,6 +12,9 @@ import { profileData } from '../../data/portfolioData';
  */
 export default function CredentialsPage() {
   const [expandedIndex, setExpandedIndex] = useState(0); // first item expanded by default
+  const [hoveredIndex, setHoveredIndex] = useState(null);
+  const [verifiedIndex, setVerifiedIndex] = useState(null);
+  const prefersReducedMotion = useReducedMotion();
 
   const toggleExpand = (index) => {
     setExpandedIndex(expandedIndex === index ? -1 : index);
@@ -33,18 +39,19 @@ export default function CredentialsPage() {
         </div>
       </div>
 
-      {/* Header with Title and PDF / Print Actions */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-        <div>
-          <h2 className="font-display text-2xl sm:text-3xl font-bold text-white">
-            Engineering Milestones &amp; Academic Background
-          </h2>
-          <p className="text-xs font-mono text-slate-400 mt-1">
-            Official operational track record, hackathon honors, and verified technical education
-          </p>
-        </div>
+      {/* Header with Title, PDF / Print Actions and records keeper */}
+      <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-center">
+        <div className="lg:col-span-7 space-y-5">
+          <div>
+            <h2 className="font-display text-2xl sm:text-3xl font-bold text-white">
+              Engineering Milestones &amp; Academic Background
+            </h2>
+            <p className="text-xs font-mono text-slate-400 mt-1">
+              Official operational track record, hackathon honors, and verified technical education
+            </p>
+          </div>
 
-        <div className="flex items-center gap-2.5">
+        <div className="flex flex-wrap items-center gap-2.5">
           <button
             type="button"
             onClick={handlePrint}
@@ -64,29 +71,68 @@ export default function CredentialsPage() {
             <span aria-hidden="true">↓</span>
           </a>
         </div>
+        </div>
+
+        <div className="lg:col-span-5">
+          <div className="world-anchor world-anchor--keeper" data-world-anchor="credentials" aria-hidden="true">
+            <span className="world-anchor__label">RECORDS KEEPER // STATION 03</span>
+            <span className="world-anchor__meta">FOG CHANNEL</span>
+          </div>
+        </div>
       </div>
 
       {/* Expandable Milestones List */}
+      <Reveal>
       <div className="space-y-3.5">
         {profileData.credentials.map((cred, index) => {
           const isExpanded = expandedIndex === index;
           return (
-            <div
+            <motion.div
               key={index}
-              className={`rounded-xl border transition-all duration-200 overflow-hidden ${
+              initial={prefersReducedMotion ? false : { opacity: 0, y: 10 }}
+              whileInView={{ opacity: 1, y: 0 }}
+              viewport={{ once: true, amount: 0.3 }}
+              transition={
+                prefersReducedMotion
+                  ? { duration: 0 }
+                  : { duration: DURATION.base, ease: EASE.outQuint, delay: index * STAGGER.base }
+              }
+              data-credential-index={index}
+              onPointerEnter={() => { setHoveredIndex(index); world.set({ hoveredCredential: index }); }}
+              onPointerLeave={() => { setHoveredIndex(null); world.set({ hoveredCredential: null }); }}
+              onClick={() => {
+                setVerifiedIndex(index);
+                world.pulseCredential(index);
+              }}
+              className={`credential-row relative rounded-xl border overflow-hidden transition-colors duration-200 ${
+                verifiedIndex === index ? 'is-verified' : ''
+              } ${
                 isExpanded
                   ? 'bg-[#14181f] border-cyan-400/40 shadow-lg'
                   : 'bg-[#11151a] border-white/[0.06] hover:border-white/15'
               }`}
             >
+              {/* Physical record rail — one continuous marker slides between entries */}
+              {isExpanded && (
+                <motion.span
+                  layoutId="credentialRail"
+                  aria-hidden="true"
+                  className="absolute left-0 top-0 bottom-0 w-[2px] bg-cyan-400 shadow-[0_0_10px_rgba(0,240,255,0.6)]"
+                  transition={prefersReducedMotion ? { duration: 0 } : { type: 'spring', stiffness: 320, damping: 32 }}
+                />
+              )}
+
               <button
                 type="button"
                 onClick={() => toggleExpand(index)}
-                className="w-full p-5 text-left flex items-start justify-between gap-4 cursor-pointer"
+                className="w-full p-5 pl-6 text-left flex items-start justify-between gap-4 cursor-pointer"
                 aria-expanded={isExpanded}
               >
                 <div className="space-y-1">
                   <div className="flex flex-wrap items-center gap-2 sm:gap-3">
+                    <span className="font-mono text-[10px] tracking-widest text-cyan-400/70 tabular-nums">
+                      REC-{String(index + 1).padStart(2, '0')}
+                    </span>
                     <span className="font-display text-lg sm:text-xl font-bold text-white">
                       {cred.role}
                     </span>
@@ -99,32 +145,44 @@ export default function CredentialsPage() {
                   </div>
                 </div>
 
-                <div className="pt-1 text-slate-400 font-mono text-sm">
-                  {isExpanded ? '−' : '+'}
-                </div>
+                <motion.div
+                  animate={{ rotate: isExpanded ? 135 : 0 }}
+                  transition={{ duration: prefersReducedMotion ? 0 : DURATION.quick, ease: EASE.outQuint }}
+                  className="pt-1 text-slate-400 font-mono text-sm"
+                  aria-hidden="true"
+                >
+                  +
+                </motion.div>
               </button>
 
-              <AnimatePresence>
+              <AnimatePresence initial={false}>
                 {isExpanded && (
                   <motion.div
-                    initial={{ height: 0, opacity: 0 }}
+                    initial={prefersReducedMotion ? false : { height: 0, opacity: 0 }}
                     animate={{ height: 'auto', opacity: 1 }}
                     exit={{ height: 0, opacity: 0 }}
-                    transition={{ duration: 0.25, ease: 'easeOut' }}
+                    transition={{ duration: prefersReducedMotion ? 0 : DURATION.base, ease: EASE.outQuint }}
                     className="overflow-hidden"
                   >
-                    <div className="px-5 pb-5 pt-1 border-t border-white/[0.06] text-sm text-slate-300 leading-relaxed space-y-2">
+                    <motion.div
+                      initial={prefersReducedMotion ? false : { y: 6 }}
+                      animate={{ y: 0 }}
+                      transition={{ duration: prefersReducedMotion ? 0 : DURATION.base, ease: EASE.outQuint, delay: 0.04 }}
+                      className="px-5 pb-5 pt-1 border-t border-white/[0.06] text-sm text-slate-300 leading-relaxed space-y-2"
+                    >
                       <p>{cred.detail}</p>
-                    </div>
+                    </motion.div>
                   </motion.div>
                 )}
               </AnimatePresence>
-            </div>
+            </motion.div>
           );
         })}
       </div>
+      </Reveal>
 
       {/* Operational Background Callout Sheet */}
+      <Reveal>
       <div className="p-5 rounded-xl bg-[#101419] border border-white/[0.07] space-y-3">
         <div className="flex items-center gap-2 font-mono text-xs text-cyan-400 font-semibold uppercase">
           <span>// OPERATIONAL INVARIANT</span>
@@ -135,6 +193,7 @@ export default function CredentialsPage() {
           Before transitioning to full-stack engineering, 3 years managing branch operations, client risk assessments, and logistics taught me that real software systems must handle failures gracefully. I design software with deterministic fallbacks, strict database transactions, and human-in-the-loop validation.
         </p>
       </div>
+      </Reveal>
     </div>
   );
 }
