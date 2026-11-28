@@ -1,5 +1,7 @@
 @import "./styles/flow.css";
 @import "./styles/mobile.css";
+@import "./styles/motion-system.css";
+@import "./styles/world.css";
 
 @tailwind base;
 @tailwind components;
