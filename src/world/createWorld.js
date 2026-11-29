@@ -4,7 +4,30 @@ import { MeshoptDecoder } from 'three/examples/jsm/libs/meshopt_decoder.module.j
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
 import { CCDIKSolver } from 'three/examples/jsm/animation/CCDIKSolver.js';
 import world, { worldState } from './worldStore';
-import { createRobotBrain, requestRobotState, resetRobotBrain, sendRobotTo, updateRobotBrain, ROBOT_STATES } from './robotBrain';
+import { createRobotBrain, requestRobotState, resetRobotBrain, sendRobotTo, updateRobotBrain, beginTurn, ROBOT_STATES, STATE_PRIORITY } from './robotBrain';
+import { createEffectsManager, disposeEffectsAssets } from './effects';
+import {
+  ANOMALY_SPAWN_DELAY_MS,
+  ANOMALY_MOBILE_SPAWN_DELAY_MS,
+  ANOMALY_SPOT_S,
+  ANOMALY_CHASE_SPEED_MULT,
+  ANOMALY_MISS_PX,
+  ANOMALY_MAX_DODGE_S,
+  ANOMALY_HIT_PAUSE_MS,
+  ANOMALY_SHAKE_PX,
+  ANOMALY_SHAKE_MS,
+  ANOMALY_SPARK_COUNT,
+  ANOMALY_MOBILE_SPARK_COUNT,
+  ANOMALY_CURSOR_FLEE_PX,
+  ANOMALY_TAG_CLEAR_S,
+  ANOMALY_AFTERMATH_LINES,
+  BUG_HOVER_DELAY_MS,
+  BUG_CHANCE,
+  BUG_COOLDOWN_MS,
+  BUG_POINT_HOLD_S,
+  BUG_PANEL_HOLD_S,
+  BUG_FIXED_MESSAGES,
+} from './anomalyConfig';
 import {
   ACTION_BONE_NAMES,
   ROBOT_ACTION_NAMES,
@@ -25,6 +48,10 @@ import {
   ROBOT_CURSOR_NEAR_PX,
   ROBOT_CLICK_WINDOW_MS,
   ROBOT_CLICK_GAP_MAX_MS,
+  ROBOT_EASTER_EGG_COOLDOWN_MS,
+  ROBOT_EASTER_EGG_LINES,
+  ROBOT_LONG_ABSENCE_MS,
+  ROBOT_VISITOR_GREETINGS,
   ROBOT_CARD_POINT_S,
   ROBOT_CARD_VISIT_CHANCE,
   ROBOT_TYPING_NOD_S,
@@ -49,6 +76,10 @@ const FLIP_HOLD = 0.62;
 const RETRACT_TIME = 0.55;
 
 const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
+const smoothstep = (v) => {
+  const t = clamp(v, 0, 1);
+  return t * t * (3 - 2 * t);
+};
 const damp = (current, target, lambda, dt) => THREE.MathUtils.lerp(current, target, 1 - Math.exp(-lambda * dt));
 const nowSeconds = () => performance.now() / 1000;
 
@@ -512,6 +543,47 @@ export async function createWorld(host, onStatus) {
   const worldRoot = new THREE.Group();
   scene.add(worldRoot);
 
+  const effectsManager = createEffectsManager(worldRoot);
+  let lastSpawnAnomalyRequest = null;
+  let lastSpawnBugRequest = null;
+  let activeTestOrb = null;
+  let activeTestOrbTimer = 0;
+
+  const randomAnomalyDelay = () => {
+    const [minMs, maxMs] = vw < 768 ? ANOMALY_MOBILE_SPAWN_DELAY_MS : ANOMALY_SPAWN_DELAY_MS;
+    return minMs + Math.random() * (maxMs - minMs);
+  };
+
+  const anomaly = {
+    phase: 'IDLE',
+    orb: null,
+    baseScreenPos: { x: 0, y: 0 },
+    screenPos: { x: 0, y: 0 },
+    scrollAtSpawn: 0,
+    phaseElapsed: 0,
+    totalElapsed: 0,
+    nextSpawnAt: performance.now() + randomAnomalyDelay(),
+    missCount: 0,
+    swingTriggered: false,
+    hitPausedUntil: 0,
+    pendingExplode: false,
+    shakeUntil: 0,
+  };
+
+  const bug = {
+    phase: 'IDLE', // IDLE | BUG_WALK | BUG_POINT | BUG_TAP | BUG_PANEL
+    orb: null,
+    slug: null,
+    message: '',
+    cardEl: null,
+    screenPos: { x: 0, y: 0 },
+    phaseElapsed: 0,
+    cooldownUntil: 0,
+    hoverSlug: null,
+    hoverStartedAt: 0,
+    hoverEvaluated: false,
+  };
+
   const glowTex = glowTexture();
   const contactShadowTex = makeContactShadow();
   const addContactShadow = (parent, scaleX = 0.7, scaleZ = 0.28, opacity = 0.65) => {
@@ -576,14 +648,37 @@ export async function createWorld(host, onStatus) {
     lookYaw: 0,
     lookPitch: 0,
     restX: 0,
+    stick: null,
+    stickTip: null,
   };
   const robotBrain = createRobotBrain();
+  robotBrain.guideMode = worldState.guideMode;
   const actionPlayer = createRobotActionPlayer();
   const actionBasePose = new Map();
   let lastForceActionSequence = 0;
+  let lastPointAtRequest = null;
+  let lastForceFollowRequest = null;
+  let lastCursorMovedAt = performance.now();
+  let followCooldownUntil = performance.now() + 15000;
+  let lastGuideMode = worldState.guideMode;
+  let lastGuideAt = 0;
+  let pendingGuideTarget = null;
+  const seenGuideEls = new WeakSet();
+  const pointing = {
+    active: false,
+    targetWorld: new THREE.Vector3(),
+    contactScreen: { x: 0, y: 0 },
+    targetElement: null,
+    elapsed: 0,
+    duration: 2.4,
+    pulsed: false,
+    label: null,
+    currentWeight: 0,
+  };
   // Phase D live interaction state.
   const robotScreen = { x: 0, y: 0, heightPx: 140 };
   let robotClickTimes = [];
+  let easterEggCooldownUntil = 0;
   let lastHoveredCardSlug = null;
   let typingWordCount = 0;
   let typingNodAt = -10;
@@ -671,6 +766,22 @@ export async function createWorld(host, onStatus) {
         hero.actionBones[name] = bone;
       });
 
+      // Reparent stick (pCylinder5) to rWrist so arm & wrist rotations aim the stick
+      const stick = root.getObjectByName('pCylinder5');
+      if (stick && hero.bones.rWrist) {
+        hero.stick = stick;
+        hero.bones.rWrist.add(stick);
+        stick.position.set(0, 0, 0);
+        stick.quaternion.set(-0.08853432656049068, -0.640493798322386, 0.3426406135601268, 0.6815620166926083);
+        stick.scale.set(1, 1, 1);
+
+        const stickTip = new THREE.Object3D();
+        stickTip.name = 'StickTip';
+        stickTip.position.set(-2.592198, -3.968334, -111.5315);
+        stick.add(stickTip);
+        hero.stickTip = stickTip;
+      }
+
       // A real CCD chain for the reach. CCDIKSolver targets a bone, so append a
       // scene-level target bone to the skeleton and move it to the page corner.
       if (hero.skinned?.skeleton && hero.bones.rShoulder && hero.bones.rElbow && hero.bones.rWrist) {
@@ -700,8 +811,11 @@ export async function createWorld(host, onStatus) {
       }
 
       if (gltf.animations?.length) {
+        const origClip = gltf.animations[0];
+        const filteredTracks = origClip.tracks.filter((t) => !t.name.includes('pCylinder5'));
+        const walkClip = new THREE.AnimationClip(origClip.name, origClip.duration, filteredTracks);
         hero.mixer = new THREE.AnimationMixer(root);
-        hero.action = hero.mixer.clipAction(gltf.animations[0]);
+        hero.action = hero.mixer.clipAction(walkClip);
         hero.action.play();
         hero.action.timeScale = 1;
 
@@ -732,6 +846,42 @@ export async function createWorld(host, onStatus) {
       );
       hero.ready = true;
       resizeHeroScale();
+      robotBrain.visitCount = worldState.visitCount || 1;
+      if (!worldState.guideMode) {
+        requestRobotState(robotBrain, ROBOT_STATES.GUIDE_STOP, { currentAction: 'guideStop', force: true });
+        hero.group.visible = false;
+      } else {
+        const count = worldState.visitCount || 1;
+        const elapsed = worldState.previousLastVisit ? (Date.now() - worldState.previousLastVisit) : 0;
+        let pool = ROBOT_VISITOR_GREETINGS.firstVisit;
+        let skipWalkIn = false;
+        if (count >= 3) {
+          pool = ROBOT_VISITOR_GREETINGS.frequent;
+          skipWalkIn = true;
+        } else if (count >= 2 && elapsed > ROBOT_LONG_ABSENCE_MS) {
+          pool = ROBOT_VISITOR_GREETINGS.longAbsence;
+        } else if (count >= 2) {
+          pool = ROBOT_VISITOR_GREETINGS.returning;
+        }
+        const greeting = pool[Math.floor(Math.random() * pool.length)];
+
+        const page = world.rectFor('[data-world-corner]') || { left: 0, right: vw };
+        const leftPx = clamp(page.left + ROBOT_PATROL_MARGIN_PX, 40, vw - 40);
+        const rightPx = clamp(page.right - ROBOT_PATROL_MARGIN_PX, 40, vw - 40);
+        const centerPx = (leftPx + rightPx) / 2;
+
+        if (worldState.reducedMotion || worldState.skipMotion || skipWalkIn) {
+          hero.group.position.x = toWorld(centerPx, vh).x;
+          resetRobotBrain(robotBrain, hero.group.position.x, 0);
+        } else {
+          hero.group.position.x = toWorld(Math.max(-80, leftPx - 90), vh).x;
+          resetRobotBrain(robotBrain, hero.group.position.x, 0);
+          sendRobotTo(robotBrain, toWorld(centerPx, vh).x, { speed: 1.15 });
+        }
+        window.setTimeout(() => {
+          if (worldState.guideMode) world.speak(greeting, 3000);
+        }, skipWalkIn ? 350 : 900);
+      }
       world.set({ actionRigReady: hero.actionRigReady });
       world.setFrame({ currentAnimation: 'idle' });
       world.set({ webgl: 'ready' });
@@ -1478,6 +1628,182 @@ export async function createWorld(host, onStatus) {
     hero.root.updateMatrixWorld(true);
   };
 
+  const pointAt = (target, options = {}) => {
+    if (!hero.ready || !hero.stick) return false;
+    const duration = options.duration ?? 2.4;
+    let contactX = vw / 2;
+    let contactY = vh / 2;
+    let targetEl = null;
+
+    if (typeof target === 'string') {
+      targetEl = document.querySelector(target);
+    } else if (target instanceof HTMLElement) {
+      targetEl = target;
+    }
+
+    const robotScreenX = vw / 2 + (hero.group.position.x - camera.position.x) * pxPerUnit;
+
+    if (targetEl) {
+      const r = targetEl.getBoundingClientRect();
+      if (robotScreenX < r.left) {
+        contactX = r.left;
+      } else if (robotScreenX > r.right) {
+        contactX = r.right;
+      } else {
+        contactX = r.left + r.width * 0.5;
+      }
+      contactY = clamp(r.top + r.height * 0.5, 40, vh - 40);
+    } else if (target && typeof target.x === 'number' && typeof target.y === 'number') {
+      contactX = target.x;
+      contactY = target.y;
+    } else {
+      return false;
+    }
+
+    // Turn robot to face target if it is behind
+    const targetDir = contactX < robotScreenX ? -1 : 1;
+    if (targetDir !== robotBrain.facing) {
+      beginTurn(robotBrain, targetDir);
+    }
+
+    const tw = toWorld(contactX, contactY);
+    pointing.active = true;
+    pointing.targetWorld.set(tw.x, tw.y, 0);
+    pointing.contactScreen = { x: contactX, y: contactY };
+    pointing.targetElement = targetEl;
+    pointing.elapsed = 0;
+    pointing.duration = duration;
+    pointing.pulsed = false;
+    pointing.label = options.label || (targetEl?.dataset?.guide || targetEl?.dataset?.caseSlug || targetEl?.tagName?.toLowerCase() || 'target');
+
+    requestRobotState(robotBrain, ROBOT_STATES.POINTING, { duration, pointTarget: pointing.label, force: true });
+    world.setFrame({
+      robotState: ROBOT_STATES.POINTING,
+      currentAction: 'pointAt',
+      pointTarget: pointing.label,
+    });
+    return true;
+  };
+
+  const applyStickPointing = (dt) => {
+    if (!hero.ready || !hero.stick || !hero.stickTip) return;
+
+    if (pointing.active) {
+      pointing.elapsed += dt;
+      const progress = clamp(pointing.elapsed / pointing.duration, 0, 1);
+      const fadeIn = smoothstep(pointing.elapsed / 0.4);
+      const fadeOut = smoothstep((pointing.duration - pointing.elapsed) / 0.4);
+      pointing.currentWeight = Math.min(fadeIn, fadeOut);
+
+      // Contact pulse and DOM outline glow when arm reaches point
+      if (pointing.elapsed >= 0.42 && !pointing.pulsed) {
+        pointing.pulsed = true;
+        world.triggerPointPulse(pointing.contactScreen);
+        if (pointing.targetElement) {
+          pointing.targetElement.classList.add('robot-target-glow');
+          const el = pointing.targetElement;
+          setTimeout(() => el.classList.remove('robot-target-glow'), 1000);
+        }
+      }
+
+      if (progress >= 1) {
+        pointing.active = false;
+        pointing.currentWeight = 0;
+        world.setFrame({ pointTarget: null });
+        if (robotBrain.state === ROBOT_STATES.POINTING) {
+          requestRobotState(robotBrain, ROBOT_STATES.IDLE, { duration: 0.5, force: true });
+        }
+        return;
+      }
+    } else {
+      if (pointing.currentWeight > 0.001) {
+        pointing.currentWeight = damp(pointing.currentWeight, 0, 8, dt);
+      } else {
+        pointing.currentWeight = 0;
+        return;
+      }
+    }
+
+    const weight = pointing.currentWeight;
+    if (weight <= 0.001) return;
+
+    const { rShoulder, rElbow, rWrist, head, spine } = hero.bones;
+    if (!rShoulder || !rElbow || !rWrist) return;
+
+    // Cache rest/animated quaternions into actionBasePose so restoreActionPose resets them each frame
+    if (!actionBasePose.has('R_Shoulder_J_048')) actionBasePose.set('R_Shoulder_J_048', rShoulder.quaternion.clone());
+    if (!actionBasePose.has('R_Elbow_J_049')) actionBasePose.set('R_Elbow_J_049', rElbow.quaternion.clone());
+    if (!actionBasePose.has('R_Wrist_J_050')) actionBasePose.set('R_Wrist_J_050', rWrist.quaternion.clone());
+    if (head && !actionBasePose.has('Head_023')) actionBasePose.set('Head_023', head.quaternion.clone());
+    const midSpine = spine?.[2];
+    if (midSpine && !actionBasePose.has('Spine3_J_018')) actionBasePose.set('Spine3_J_018', midSpine.quaternion.clone());
+
+    hero.root.updateMatrixWorld(true);
+
+    const shoulderWorld = rShoulder.getWorldPosition(new THREE.Vector3());
+    const desiredDir = new THREE.Vector3(pointing.targetWorld.x, pointing.targetWorld.y, 0).sub(shoulderWorld);
+    if (desiredDir.lengthSq() < 1e-6) return;
+    desiredDir.normalize();
+
+    // Direction in shoulder parent space
+    const invParent = rShoulder.parent.matrixWorld.clone().invert();
+    const desiredDirLocal = desiredDir.clone().transformDirection(invParent).normalize();
+
+    // Baseline stick direction in shoulder parent space
+    const currentTip = hero.stickTip.getWorldPosition(new THREE.Vector3());
+    const currentGrip = hero.stick.getWorldPosition(new THREE.Vector3());
+    const currentDir = currentTip.clone().sub(currentGrip);
+    if (currentDir.lengthSq() < 1e-6) return;
+    currentDir.normalize();
+    const currentDirLocal = currentDir.clone().transformDirection(invParent).normalize();
+
+    const deltaQ = new THREE.Quaternion().setFromUnitVectors(currentDirLocal, desiredDirLocal);
+
+    // Clamped shoulder rotation
+    const targetShoulderQ = hero.rest.rShoulder.clone().premultiply(deltaQ);
+    rShoulder.quaternion.slerp(targetShoulderQ, 0.72 * weight);
+
+    // Straighten elbow slightly for pointing stance
+    const elbowAimQ = hero.rest.rElbow.clone().multiply(
+      new THREE.Quaternion().setFromEuler(new THREE.Euler(0, 0, -0.42 * weight))
+    );
+    rElbow.quaternion.slerp(elbowAimQ, weight);
+
+    hero.root.updateMatrixWorld(true);
+
+    // Fine wrist alignment to make stick point directly at target
+    const updatedTip = hero.stickTip.getWorldPosition(new THREE.Vector3());
+    const updatedGrip = hero.stick.getWorldPosition(new THREE.Vector3());
+    const updatedDir = updatedTip.clone().sub(updatedGrip);
+    if (updatedDir.lengthSq() > 1e-6) {
+      updatedDir.normalize();
+      const invWristParent = rWrist.parent.matrixWorld.clone().invert();
+      const fineDeltaQ = new THREE.Quaternion().setFromUnitVectors(
+        updatedDir.clone().transformDirection(invWristParent).normalize(),
+        desiredDir.clone().transformDirection(invWristParent).normalize()
+      );
+      rWrist.quaternion.premultiply(fineDeltaQ);
+    }
+
+    // Rotate torso slightly toward target
+    if (midSpine) {
+      const spineDelta = new THREE.Euler(0, clamp(desiredDir.x * 0.18, -0.25, 0.25) * weight, 0);
+      midSpine.quaternion.multiply(new THREE.Quaternion().setFromEuler(spineDelta));
+    }
+
+    // Rotate head toward target
+    if (head) {
+      const headDelta = new THREE.Euler(
+        clamp(-desiredDir.y * 0.22, -0.35, 0.35) * weight,
+        clamp(desiredDir.x * 0.4, -0.6, 0.6) * weight,
+        0
+      );
+      head.quaternion.multiply(new THREE.Quaternion().setFromEuler(headDelta));
+    }
+
+    hero.root.updateMatrixWorld(true);
+  };
+
   // CCD reach. The wrist target is clamped to the arm length so the shoulder
   // never rubber-bands; the page corner is exactly where the hand lands.
   const applyReach = (weight, corner, dt) => {
@@ -2049,6 +2375,40 @@ export async function createWorld(host, onStatus) {
       lastTypedField = null;
     }
 
+    // Phase 2: Cursor Trail / Follow Cursor
+    const isTouchDevice = worldState.isMobile || (typeof window !== 'undefined' && window.matchMedia('(pointer: coarse)').matches);
+    const cursorRecentlyMoved = worldState.cursor.active && (performance.now() - lastCursorMovedAt < 2200);
+    const canStartFollow = (
+      !isTouchDevice &&
+      !motionDisabled &&
+      cursorRecentlyMoved &&
+      performance.now() >= followCooldownUntil &&
+      (robotBrain.state === ROBOT_STATES.IDLE || robotBrain.state === ROBOT_STATES.WALK) &&
+      robotBrain.state !== ROBOT_STATES.INTERACT &&
+      robotBrain.state !== ROBOT_STATES.SEATED &&
+      robotBrain.state !== ROBOT_STATES.POINTING &&
+      robotBrain.state !== ROBOT_STATES.EASTER_EGG &&
+      typingPx == null
+    );
+
+    if (canStartFollow && robotBrain.state === ROBOT_STATES.IDLE && robotBrain.stateRemaining <= dt && Math.random() < 0.15) {
+      const followDur = 3 + Math.random() * 3;
+      requestRobotState(robotBrain, ROBOT_STATES.FOLLOW_CURSOR, {
+        duration: followDur,
+        currentAction: 'followCursor',
+      });
+      followCooldownUntil = performance.now() + (20 + Math.random() * 20) * 1000;
+    }
+
+    if (robotBrain.state === ROBOT_STATES.FOLLOW_CURSOR) {
+      const curX = worldState.cursor.x;
+      const robX = vw / 2 + (hero.group.position.x - camera.position.x) * pxPerUnit;
+      const faceDir = Math.sign(curX - robX) || 1;
+      const targetPx = clamp(curX > robX ? curX - 60 : curX + 60, leftPx, rightPx);
+      robotBrain.targetX = toWorld(targetPx, vh).x;
+      beginTurn(robotBrain, faceDir);
+    }
+
     const result = updateRobotBrain(robotBrain, {
       positionX: hero.group.position.x,
       deltaSeconds: dt,
@@ -2069,7 +2429,10 @@ export async function createWorld(host, onStatus) {
         + Math.sin(clamp(actionPlayer.progress, 0, 1) * Math.PI) * ROBOT_JUMP_BACK_HEIGHT;
     }
 
-    const walking = result.state === ROBOT_STATES.WALK || result.state === ROBOT_STATES.EXIT;
+    const walking = result.state === ROBOT_STATES.WALK
+      || result.state === ROBOT_STATES.EXIT
+      || (result.state === ROBOT_STATES.FOLLOW_CURSOR && result.currentAction === 'walk')
+      || (result.state === ROBOT_STATES.ANOMALY_CHASE && result.currentAction === 'walk');
     if (walking && hero.action) {
       if (!hero.walking || hero.action.timeScale !== result.speedMultiplier) {
         startWalking(result.speedMultiplier, ROBOT_BASE_WALK_SPEED * result.speedMultiplier);
@@ -2083,7 +2446,15 @@ export async function createWorld(host, onStatus) {
       Object.assign(actionPlayer, createRobotActionPlayer());
       world.setFrame({ actionWeight: 0 });
     } else if (
-      (result.state === ROBOT_STATES.STOP_ACTION || result.state === ROBOT_STATES.SEATED) &&
+      (
+        result.state === ROBOT_STATES.STOP_ACTION ||
+        result.state === ROBOT_STATES.SEATED ||
+        result.state === ROBOT_STATES.EASTER_EGG ||
+        result.state === ROBOT_STATES.ANOMALY_SPOT ||
+        result.state === ROBOT_STATES.ANOMALY_STRIKE ||
+        result.state === ROBOT_STATES.ANOMALY_AFTERMATH ||
+        result.state === ROBOT_STATES.BUG_TAP
+      ) &&
       ROBOT_ACTION_NAMES.includes(result.currentAction)
     ) {
       if (actionPlayer.name === result.currentAction && !actionPlayer.releasing) {
@@ -2128,6 +2499,26 @@ export async function createWorld(host, onStatus) {
       }
     }
 
+    if (result.state === ROBOT_STATES.GUIDE_STOP) {
+      hero.group.visible = false;
+    } else if (hero.ready && !hero.group.visible) {
+      hero.group.visible = true;
+    }
+
+    if (result.state === ROBOT_STATES.STOP_ACTION && result.currentAction === 'guidePoint' && pendingGuideTarget) {
+      const { el, caption } = pendingGuideTarget;
+      pendingGuideTarget = null;
+      if (el && document.body.contains(el)) {
+        pointAt(el, { duration: 2.6, label: el.dataset?.guide || 'guide' });
+        if (caption) showRobotBubble(caption);
+      }
+    }
+
+    if (robotClickTimes.length > 0 && performance.now() - robotClickTimes[robotClickTimes.length - 1] > ROBOT_CLICK_WINDOW_MS) {
+      robotClickTimes = [];
+      robotBrain.easterEggClicks = 0;
+    }
+
     world.setFrame({
       robotState: result.state,
       currentAction: result.currentAction,
@@ -2138,6 +2529,10 @@ export async function createWorld(host, onStatus) {
       cursorDistance,
       robotFeetY: screenY,
       robotHeightPx,
+      followTimer: result.followTimer || 0,
+      easterEggClicks: robotBrain.easterEggClicks || 0,
+      guideMode: robotBrain.guideMode,
+      visitCount: worldState.visitCount || 1,
     });
   };
 
@@ -2145,8 +2540,7 @@ export async function createWorld(host, onStatus) {
   const ROBOT_CLICK_REACTIONS = ['wave', 'jumpBack', 'pointAtNearestCard', 'spinHead'];
 
   const showRobotBubble = (text) => {
-    bubbleUntil = performance.now() + ROBOT_BUBBLE_S * 1000;
-    world.set({ robotBubble: text, robotBubbleAt: performance.now() });
+    world.speak(text, ROBOT_BUBBLE_S * 1000);
   };
 
   const triggerRobotReaction = (name) => {
@@ -2155,9 +2549,18 @@ export async function createWorld(host, onStatus) {
       !hero.actionRigReady ||
       worldState.reducedMotion ||
       worldState.skipMotion ||
-      worldState.transition ||
-      !ROBOT_ACTION_NAMES.includes(name)
+      worldState.transition
     ) return;
+    if (name === 'pointAtNearestCard') {
+      const card = worldState.hoveredCard
+        ? document.querySelector(`[data-case-slug="${worldState.hoveredCard.slug}"]`)
+        : (document.querySelector('[data-case-slug]') || document.querySelector('[data-guide]'));
+      if (card) {
+        pointAt(card);
+        return;
+      }
+    }
+    if (!ROBOT_ACTION_NAMES.includes(name)) return;
     requestRobotState(robotBrain, ROBOT_STATES.STOP_ACTION, {
       currentAction: name,
       duration: getRobotActionDuration(name),
@@ -2171,6 +2574,27 @@ export async function createWorld(host, onStatus) {
     robotBrain.waveLatchNear = true;
     robotBrain.waveResumeAt = null;
     world.setFrame({ robotState: ROBOT_STATES.STOP_ACTION, currentAction: name });
+  };
+
+  const triggerEasterEgg = () => {
+    const line = ROBOT_EASTER_EGG_LINES[Math.floor(Math.random() * ROBOT_EASTER_EGG_LINES.length)];
+    showRobotBubble(line);
+    const height = robotScreen.heightPx || heroLineHeightPx();
+    world.triggerEasterEggBurst({ x: robotScreen.x, y: robotScreen.y - height * 0.65 });
+    if (worldState.reducedMotion || worldState.skipMotion || !hero.actionRigReady) {
+      return;
+    }
+    const dur = getRobotActionDuration('easterEggBow');
+    requestRobotState(robotBrain, ROBOT_STATES.EASTER_EGG, {
+      currentAction: 'easterEggBow',
+      duration: dur,
+      force: true,
+    });
+    Object.assign(actionPlayer, createRobotActionPlayer());
+    startRobotAction(actionPlayer, 'easterEggBow', dur);
+    robotBrain.waveLatchNear = true;
+    robotBrain.waveResumeAt = null;
+    world.setFrame({ robotState: ROBOT_STATES.EASTER_EGG, currentAction: 'easterEggBow' });
   };
 
   const handleRobotPointerDown = (event) => {
@@ -2187,15 +2611,22 @@ export async function createWorld(host, onStatus) {
       return;
     }
 
+    // Visitor clicking the robot cancels any active anomaly or bug scenario cleanly
+    cancelAnomaly();
+    cancelBug();
+
     const now = performance.now();
     robotClickTimes = robotClickTimes.filter((at) => now - at <= ROBOT_CLICK_WINDOW_MS);
-    const gap = robotClickTimes.length ? now - robotClickTimes[robotClickTimes.length - 1] : Infinity;
     robotClickTimes.push(now);
+    robotBrain.easterEggClicks = robotClickTimes.length;
+    world.setFrame({ easterEggClicks: robotClickTimes.length });
 
-    if (robotClickTimes.length >= 3 && gap <= ROBOT_CLICK_GAP_MAX_MS) {
+    if (robotClickTimes.length >= 3 && now >= easterEggCooldownUntil) {
       robotClickTimes = [];
-      showRobotBubble("Three knocks. I've been online the whole time.");
-      triggerRobotReaction('spinHead');
+      robotBrain.easterEggClicks = 0;
+      world.setFrame({ easterEggClicks: 0 });
+      easterEggCooldownUntil = now + ROBOT_EASTER_EGG_COOLDOWN_MS;
+      triggerEasterEgg();
       return;
     }
 
@@ -2215,6 +2646,7 @@ export async function createWorld(host, onStatus) {
     worldState.cursor.ny = (event.clientY / vh) * 2 - 1;
     worldState.cursor.active = true;
     hero.lastActivity = nowSeconds();
+    lastCursorMovedAt = performance.now();
   };
 
   const onLeave = () => { worldState.cursor.active = false; };
@@ -2311,13 +2743,113 @@ export async function createWorld(host, onStatus) {
       }
     }
 
+    if (worldState.guideMode !== lastGuideMode) {
+      lastGuideMode = worldState.guideMode;
+      robotBrain.guideMode = worldState.guideMode;
+      pendingGuideTarget = null;
+      if (hero.ready) {
+        if (!worldState.guideMode) {
+          if (worldState.reducedMotion || worldState.skipMotion) {
+            requestRobotState(robotBrain, ROBOT_STATES.GUIDE_STOP, { currentAction: 'guideStop', force: true });
+            hero.group.visible = false;
+          } else {
+            const robScreenX = vw / 2 + (hero.group.position.x - camera.position.x) * pxPerUnit;
+            const exitPx = robScreenX < vw / 2 ? -120 : vw + 120;
+            requestRobotState(robotBrain, ROBOT_STATES.EXIT, {
+              targetX: toWorld(exitPx, vh).x,
+              speedProfile: 'medium',
+              speedMultiplier: 1.35,
+              force: true,
+            });
+          }
+        } else {
+          hero.group.visible = true;
+          const page = world.rectFor('[data-world-corner]') || { left: 0, right: vw };
+          const leftPx = clamp(page.left + ROBOT_PATROL_MARGIN_PX, 40, vw - 40);
+          const rightPx = clamp(page.right - ROBOT_PATROL_MARGIN_PX, 40, vw - 40);
+          const centerPx = (leftPx + rightPx) / 2;
+          if (worldState.reducedMotion || worldState.skipMotion) {
+            hero.group.position.x = toWorld(centerPx, vh).x;
+            requestRobotState(robotBrain, ROBOT_STATES.IDLE, { force: true });
+          } else {
+            if (robotBrain.state === ROBOT_STATES.GUIDE_STOP) {
+              const enterPx = hero.group.position.x < 0 ? -90 : vw + 90;
+              hero.group.position.x = toWorld(enterPx, vh).x;
+              robotBrain.positionX = hero.group.position.x;
+            }
+            sendRobotTo(robotBrain, toWorld(centerPx, vh).x, { speed: 1.25 });
+          }
+        }
+      }
+    }
+
     if (worldState.activeTab !== lastTab) {
       lastTab = worldState.activeTab;
       pendingTabPlacement = lastTab;
       ensureStation(lastTab);
+      window.setTimeout(observeGuideElements, 180);
     }
     if (worldState.activeTab === 'dispatch') redrawHolo();
   };
+
+  // Phase 4: Page Awareness (Guide Mode) IntersectionObserver
+  const formatGuideCaption = (el) => {
+    const raw = el.dataset?.guideText || el.textContent || '';
+    const words = raw.trim().replace(/\s+/g, ' ').split(' ').filter(Boolean);
+    return words.slice(0, 8).join(' ');
+  };
+
+  let guideObserver = null;
+  const observeGuideElements = () => {
+    if (typeof IntersectionObserver === 'undefined') return;
+    if (!guideObserver) {
+      guideObserver = new IntersectionObserver((entries) => {
+        if (!hero.ready || !worldState.guideMode || worldState.transition) return;
+        const now = performance.now();
+        if (now - lastGuideAt < 12000) return;
+        if ((STATE_PRIORITY[robotBrain.state] ?? 0) >= STATE_PRIORITY[ROBOT_STATES.GUIDE_STOP]) return;
+
+        for (const entry of entries) {
+          if (!entry.isIntersecting) continue;
+          const el = entry.target;
+          if (seenGuideEls.has(el)) continue;
+          if (Math.random() >= 0.4) continue;
+
+          seenGuideEls.add(el);
+          lastGuideAt = now;
+          const caption = formatGuideCaption(el);
+          const still = worldState.reducedMotion || worldState.skipMotion;
+
+          if (still) {
+            pointAt(el, { duration: 2.6, label: el.dataset?.guide || el.tagName.toLowerCase() });
+            if (caption) showRobotBubble(caption);
+          } else {
+            const r = el.getBoundingClientRect();
+            const page = world.rectFor('[data-world-corner]') || { left: 0, right: vw };
+            const leftPx = clamp(page.left + ROBOT_PATROL_MARGIN_PX, 40, vw - 40);
+            const rightPx = clamp(page.right - ROBOT_PATROL_MARGIN_PX, 40, vw - 40);
+            let spotPx;
+            if (r.left - 80 >= leftPx) spotPx = r.left - 65;
+            else if (r.right + 80 <= rightPx) spotPx = r.right + 65;
+            else spotPx = r.left > vw / 2 ? leftPx : rightPx;
+
+            pendingGuideTarget = { el, caption };
+            sendRobotTo(robotBrain, toWorld(clamp(spotPx, leftPx, rightPx), vh).x, {
+              action: 'guidePoint',
+              duration: 2.6,
+              speed: 1.15,
+            });
+          }
+          break;
+        }
+      }, { rootMargin: '-10% 0px -8% 0px', threshold: 0.1 });
+    }
+    guideObserver.disconnect();
+    document.querySelectorAll('[data-guide], h1, h2, h3').forEach((el) => {
+      guideObserver.observe(el);
+    });
+  };
+  window.setTimeout(observeGuideElements, 250);
 
   ensureStation(lastTab);
   const onPointerDown = (event) => {
@@ -2333,6 +2865,545 @@ export async function createWorld(host, onStatus) {
   const unsubscribe = world.subscribe(onStoreChange);
   const keepAlive = window.setTimeout(() => loadHero(), 80);
 
+  const findOrbSpawnScreenPos = (allowFallback = false) => {
+    const page = world.rectFor('[data-world-corner]') || { left: 0, right: vw };
+    const leftPx = clamp(page.left + ROBOT_PATROL_MARGIN_PX, 48, vw - 48);
+    const rightPx = clamp(page.right - ROBOT_PATROL_MARGIN_PX, 48, vw - 48);
+    const groundY = heroLineY();
+    const groundScreenY = vh / 2 - groundY * pxPerUnit;
+    const robotH = hero.modelHeight * hero.group.scale.y * pxPerUnit;
+    const orbY = clamp(groundScreenY - clamp(robotH * 0.48, 42, 78), 72, vh - 60);
+    const robScreenX = vw / 2 + (hero.group.position.x - camera.position.x) * pxPerUnit;
+
+    const obstacles = [];
+    document.querySelectorAll('a, button, input, textarea, select, [data-no-orb], h1, h2, h3, p').forEach((el) => {
+      const r = el.getBoundingClientRect();
+      if (r.width > 2 && r.height > 2 && r.bottom >= orbY - 22 && r.top <= orbY + 22) {
+        obstacles.push(r);
+      }
+    });
+
+    const isClear = (cx, cy) => {
+      if (Math.abs(cx - robScreenX) < 92) return false;
+      for (let i = 0; i < obstacles.length; i += 1) {
+        const r = obstacles[i];
+        if (cx >= r.left - 14 && cx <= r.right + 14 && cy >= r.top - 14 && cy <= r.bottom + 14) {
+          return false;
+        }
+      }
+      return true;
+    };
+
+    const candidates = [];
+    for (let i = 0; i < 12; i += 1) {
+      candidates.push(leftPx + 24 + ((rightPx - leftPx - 48) * i) / 11);
+    }
+    // Shuffle candidates for random placement
+    for (let i = candidates.length - 1; i > 0; i -= 1) {
+      const j = Math.floor(Math.random() * (i + 1));
+      [candidates[i], candidates[j]] = [candidates[j], candidates[i]];
+    }
+    for (const cx of candidates) {
+      if (isClear(cx, orbY)) return { x: cx, y: orbY };
+    }
+
+    // Fallback to nearest empty margin
+    const margins = [leftPx + 10, rightPx - 10];
+    margins.sort((a, b) => Math.abs(b - robScreenX) - Math.abs(a - robScreenX));
+    for (const mx of margins) {
+      if (isClear(mx, orbY)) return { x: mx, y: orbY };
+    }
+
+    if (allowFallback) {
+      return { x: robScreenX < vw / 2 ? rightPx - 16 : leftPx + 16, y: orbY };
+    }
+    return null;
+  };
+
+  const cancelAnomaly = () => {
+    if (anomaly.phase === 'IDLE') return;
+    if (anomaly.orb) {
+      anomaly.orb.dispose();
+      anomaly.orb = null;
+    }
+    anomaly.phase = 'IDLE';
+    anomaly.phaseElapsed = 0;
+    anomaly.totalElapsed = 0;
+    anomaly.hitPausedUntil = 0;
+    anomaly.pendingExplode = false;
+    anomaly.shakeUntil = 0;
+    anomaly.nextSpawnAt = performance.now() + randomAnomalyDelay();
+    world.set({
+      anomalyState: 'IDLE',
+      anomalyTimer: 0,
+      orbPosition: null,
+      orbTag: null,
+    });
+    if (String(robotBrain.state).startsWith('ANOMALY_')) {
+      requestRobotState(robotBrain, ROBOT_STATES.IDLE, { force: true });
+    }
+  };
+
+  const spawnAnomaly = (forced = false) => {
+    if (!hero.ready || !hero.actionRigReady) return false;
+    if (worldState.reducedMotion || worldState.skipMotion || !worldState.guideMode) return false;
+    if (worldState.isTyping || worldState.transition || worldState.hidden) return false;
+    if (!forced && (robotBrain.state !== ROBOT_STATES.IDLE && robotBrain.state !== ROBOT_STATES.WALK)) return false;
+
+    const pos = findOrbSpawnScreenPos(forced);
+    if (!pos) {
+      anomaly.nextSpawnAt = performance.now() + 5000;
+      return false;
+    }
+
+    if (anomaly.orb) anomaly.orb.dispose();
+    const tw = toWorld(pos.x, pos.y);
+    anomaly.orb = effectsManager.spawnOrb({ x: tw.x, y: tw.y, z: 0 });
+    anomaly.baseScreenPos = { x: pos.x, y: pos.y };
+    anomaly.screenPos = { x: pos.x, y: pos.y };
+    anomaly.scrollAtSpawn = window.scrollY;
+    anomaly.phase = ROBOT_STATES.ANOMALY_SPAWNED;
+    anomaly.phaseElapsed = 0;
+    anomaly.totalElapsed = 0;
+    anomaly.missCount = 0;
+    anomaly.swingTriggered = false;
+    anomaly.hitPausedUntil = 0;
+    anomaly.pendingExplode = false;
+
+    requestRobotState(robotBrain, ROBOT_STATES.ANOMALY_SPAWNED, {
+      currentAction: 'anomalySpawned',
+      duration: 12,
+      force: forced,
+    });
+    world.set({
+      anomalyState: ROBOT_STATES.ANOMALY_SPAWNED,
+      anomalyTimer: 0,
+      orbPosition: { x: tw.x, y: tw.y },
+      orbTag: { text: 'ANOMALY', x: pos.x, y: pos.y, status: 'active' },
+    });
+    return true;
+  };
+
+  const triggerAnomalyExplosion = () => {
+    if (!anomaly.orb) return;
+    const sparkCount = vw < 768 ? ANOMALY_MOBILE_SPARK_COUNT : ANOMALY_SPARK_COUNT;
+    const sx = anomaly.screenPos.x;
+    const sy = anomaly.screenPos.y;
+    effectsManager.explode(anomaly.orb, { count: sparkCount });
+    anomaly.orb = null;
+    if (!worldState.reducedMotion && vw >= 768) {
+      anomaly.shakeUntil = performance.now() + ANOMALY_SHAKE_MS;
+    }
+    anomaly.phase = ROBOT_STATES.ANOMALY_AFTERMATH;
+    anomaly.phaseElapsed = 0;
+    const line = ANOMALY_AFTERMATH_LINES[Math.floor(Math.random() * ANOMALY_AFTERMATH_LINES.length)];
+    showRobotBubble(line);
+
+    requestRobotState(robotBrain, ROBOT_STATES.ANOMALY_AFTERMATH, {
+      currentAction: 'anomalyAftermath',
+      duration: getRobotActionDuration('anomalyAftermath'),
+      force: true,
+    });
+    world.set({
+      anomalyState: ROBOT_STATES.ANOMALY_AFTERMATH,
+      orbPosition: null,
+      orbTag: { text: 'BUG SQUASHED', x: sx, y: sy, status: 'squashed' },
+    });
+    window.setTimeout(() => {
+      if (worldState.orbTag?.status === 'squashed') {
+        world.set({ orbTag: null });
+      }
+    }, ANOMALY_TAG_CLEAR_S * 1000);
+  };
+
+  const updateAnomaly = (dt, time, still) => {
+    const now = performance.now();
+
+    if (still || worldState.isTyping || !worldState.guideMode) {
+      if (anomaly.phase !== 'IDLE') cancelAnomaly();
+      world.setFrame({ nextSpawnIn: 0 });
+      return;
+    }
+
+    if (anomaly.phase === 'IDLE') {
+      const remainingS = Math.max(0, (anomaly.nextSpawnAt - now) / 1000);
+      world.setFrame({ nextSpawnIn: remainingS, anomalyState: 'IDLE', anomalyTimer: 0 });
+      if (
+        now >= anomaly.nextSpawnAt &&
+        hero.ready &&
+        hero.actionRigReady &&
+        !worldState.transition &&
+        !worldState.hidden &&
+        (robotBrain.state === ROBOT_STATES.IDLE || robotBrain.state === ROBOT_STATES.WALK)
+      ) {
+        spawnAnomaly(false);
+      }
+      return;
+    }
+
+    // Check if higher priority (INTERACT / EASTER_EGG) preempted robotBrain
+    if (!String(robotBrain.state).startsWith('ANOMALY_')) {
+      cancelAnomaly();
+      return;
+    }
+
+    // Hit-pause freeze window
+    if (anomaly.hitPausedUntil > now) {
+      return;
+    }
+    if (anomaly.pendingExplode) {
+      anomaly.pendingExplode = false;
+      triggerAnomalyExplosion();
+      return;
+    }
+
+    anomaly.phaseElapsed += dt;
+    anomaly.totalElapsed += dt;
+    world.setFrame({
+      anomalyState: anomaly.phase,
+      anomalyTimer: anomaly.totalElapsed,
+      nextSpawnIn: 0,
+    });
+
+    const page = world.rectFor('[data-world-corner]') || { left: 0, right: vw };
+    const leftPx = clamp(page.left + ROBOT_PATROL_MARGIN_PX, 40, vw - 40);
+    const rightPx = clamp(page.right - ROBOT_PATROL_MARGIN_PX, 40, vw - 40);
+
+    // Sync orb screen/world position with scroll, bob, and optional cursor flee
+    if (anomaly.orb) {
+      const scrollDelta = window.scrollY - anomaly.scrollAtSpawn;
+      const bobY = Math.sin(time * 3.8) * 6;
+      if (
+        (anomaly.phase === ROBOT_STATES.ANOMALY_SPAWNED || anomaly.phase === ROBOT_STATES.ANOMALY_CHASE) &&
+        worldState.cursor.active
+      ) {
+        const dx = anomaly.baseScreenPos.x - worldState.cursor.x;
+        const dy = (anomaly.baseScreenPos.y - scrollDelta) - worldState.cursor.y;
+        const dist = Math.hypot(dx, dy);
+        if (dist < ANOMALY_CURSOR_FLEE_PX) {
+          const fleeDir = Math.sign(dx) || (anomaly.baseScreenPos.x < vw / 2 ? 1 : -1);
+          anomaly.baseScreenPos.x = clamp(anomaly.baseScreenPos.x + fleeDir * 140 * dt, leftPx, rightPx);
+        }
+      }
+      anomaly.screenPos.x = clamp(anomaly.baseScreenPos.x, leftPx, rightPx);
+      anomaly.screenPos.y = clamp(anomaly.baseScreenPos.y - scrollDelta + bobY, 54, vh - 40);
+      const tw = toWorld(anomaly.screenPos.x, anomaly.screenPos.y);
+      anomaly.orb.group.position.set(tw.x, tw.y, 0);
+      anomaly.orb.update(dt, time);
+      world.setFrame({
+        orbPosition: { x: tw.x, y: tw.y },
+        orbTag: { text: 'ANOMALY', x: anomaly.screenPos.x, y: anomaly.screenPos.y, status: 'active' },
+      });
+    }
+
+    if (anomaly.phase === ROBOT_STATES.ANOMALY_SPAWNED) {
+      if (anomaly.phaseElapsed >= 0.42) {
+        anomaly.phase = ROBOT_STATES.ANOMALY_SPOT;
+        anomaly.phaseElapsed = 0;
+        const dir = Math.sign((anomaly.orb?.group.position.x ?? 0) - hero.group.position.x) || 1;
+        beginTurn(robotBrain, dir);
+        requestRobotState(robotBrain, ROBOT_STATES.ANOMALY_SPOT, {
+          currentAction: 'anomalySpot',
+          duration: ANOMALY_SPOT_S,
+          force: true,
+        });
+      }
+    } else if (anomaly.phase === ROBOT_STATES.ANOMALY_SPOT) {
+      if (anomaly.phaseElapsed >= ANOMALY_SPOT_S) {
+        anomaly.phase = ROBOT_STATES.ANOMALY_CHASE;
+        anomaly.phaseElapsed = 0;
+        const orbX = anomaly.orb?.group.position.x ?? 0;
+        const side = Math.sign(hero.group.position.x - orbX) || -1;
+        const targetX = orbX + side * 0.42;
+        requestRobotState(robotBrain, ROBOT_STATES.ANOMALY_CHASE, {
+          targetX,
+          speedProfile: 'fast',
+          speedMultiplier: ANOMALY_CHASE_SPEED_MULT,
+          force: true,
+        });
+      }
+    } else if (anomaly.phase === ROBOT_STATES.ANOMALY_CHASE) {
+      const orbX = anomaly.orb?.group.position.x ?? 0;
+      const side = Math.sign(hero.group.position.x - orbX) || -1;
+      const desiredTarget = clamp(orbX + side * 0.42, toWorld(leftPx, vh).x, toWorld(rightPx, vh).x);
+      robotBrain.targetX = desiredTarget;
+      const dist = Math.abs(desiredTarget - hero.group.position.x);
+      if (dist < 0.09 || anomaly.totalElapsed >= ANOMALY_MAX_DODGE_S) {
+        anomaly.phase = ROBOT_STATES.ANOMALY_STRIKE;
+        anomaly.phaseElapsed = 0;
+        anomaly.swingTriggered = false;
+        beginTurn(robotBrain, Math.sign(orbX - hero.group.position.x) || 1);
+        requestRobotState(robotBrain, ROBOT_STATES.ANOMALY_STRIKE, {
+          currentAction: 'anomalyStrike',
+          duration: getRobotActionDuration('anomalyStrike'),
+          force: true,
+        });
+      }
+    } else if (anomaly.phase === ROBOT_STATES.ANOMALY_STRIKE) {
+      const strikeDur = getRobotActionDuration('anomalyStrike');
+      if (anomaly.phaseElapsed >= 0.4 && !anomaly.swingTriggered) {
+        anomaly.swingTriggered = true;
+        if (anomaly.missCount === 0 && anomaly.totalElapsed < ANOMALY_MAX_DODGE_S - 1.4) {
+          // Dodge! Orb shifts sideways ~40 px right before impact
+          anomaly.missCount = 1;
+          const robScreenX = vw / 2 + hero.group.position.x * pxPerUnit;
+          const dodgeDir = anomaly.baseScreenPos.x >= robScreenX ? 1 : -1;
+          let nextX = anomaly.baseScreenPos.x + dodgeDir * ANOMALY_MISS_PX;
+          if (nextX > rightPx - 10 || nextX < leftPx + 10) {
+            nextX = anomaly.baseScreenPos.x - dodgeDir * ANOMALY_MISS_PX;
+          }
+          anomaly.baseScreenPos.x = clamp(nextX, leftPx, rightPx);
+        } else {
+          // Second swing (or guaranteed resolve): hit-pause then explode!
+          anomaly.hitPausedUntil = now + ANOMALY_HIT_PAUSE_MS;
+          anomaly.pendingExplode = true;
+        }
+      } else if (anomaly.phaseElapsed >= strikeDur) {
+        // Missed first swing -> chase again for the second swing
+        anomaly.phase = ROBOT_STATES.ANOMALY_CHASE;
+        anomaly.phaseElapsed = 0;
+        const orbX = anomaly.orb?.group.position.x ?? 0;
+        const side = Math.sign(hero.group.position.x - orbX) || -1;
+        requestRobotState(robotBrain, ROBOT_STATES.ANOMALY_CHASE, {
+          targetX: orbX + side * 0.42,
+          speedProfile: 'fast',
+          speedMultiplier: ANOMALY_CHASE_SPEED_MULT,
+          force: true,
+        });
+      }
+    } else if (anomaly.phase === ROBOT_STATES.ANOMALY_AFTERMATH) {
+      if (anomaly.phaseElapsed >= getRobotActionDuration('anomalyAftermath')) {
+        anomaly.phase = 'IDLE';
+        anomaly.phaseElapsed = 0;
+        anomaly.totalElapsed = 0;
+        anomaly.nextSpawnAt = now + randomAnomalyDelay();
+        world.set({ anomalyState: 'IDLE', anomalyTimer: 0 });
+        requestRobotState(robotBrain, ROBOT_STATES.IDLE, { duration: 0.5, force: true });
+      }
+    }
+  };
+
+  const cancelBug = () => {
+    if (bug.phase === 'IDLE') return;
+    if (bug.orb) {
+      bug.orb.dispose();
+      bug.orb = null;
+    }
+    bug.phase = 'IDLE';
+    bug.phaseElapsed = 0;
+    bug.cardEl = null;
+    bug.slug = null;
+    world.set({
+      bugPanel: null,
+      orbTag: null,
+      orbPosition: null,
+      anomalyState: anomaly.phase !== 'IDLE' ? anomaly.phase : 'IDLE',
+      anomalyTimer: 0,
+    });
+    if (robotBrain.state === ROBOT_STATES.BUG_POINT || robotBrain.state === ROBOT_STATES.BUG_TAP) {
+      requestRobotState(robotBrain, ROBOT_STATES.IDLE, { force: true });
+    }
+  };
+
+  const computeBugOrbScreenPos = (cardEl) => {
+    if (cardEl && document.body.contains(cardEl)) {
+      const r = cardEl.getBoundingClientRect();
+      return {
+        x: clamp(r.right + 14 > vw - 36 ? r.right - 14 : r.right + 14, 48, vw - 48),
+        y: clamp(r.top + 14, 72, vh - 48),
+      };
+    }
+    return { x: clamp(vw * 0.62, 80, vw - 80), y: clamp(vh * 0.38, 80, vh - 80) };
+  };
+
+  const spawnBug = (requestedSlug = null, forced = false) => {
+    if (!forced) {
+      if (worldState.activeTab !== 'casefiles' || worldState.casePreview) return false;
+      if (worldState.isTyping || worldState.focusedField || worldState.scrollVelocity > 0.8) return false;
+      if (anomaly.phase !== 'IDLE' || bug.phase !== 'IDLE') return false;
+      if ((STATE_PRIORITY[robotBrain.state] ?? 0) >= STATE_PRIORITY[ROBOT_STATES.BUG_POINT]) return false;
+    }
+
+    const slug = requestedSlug
+      || worldState.hoveredCard?.slug
+      || document.querySelector('[data-case-slug]')?.dataset?.caseSlug
+      || Object.keys(BUG_FIXED_MESSAGES)[0];
+    const message = BUG_FIXED_MESSAGES[slug];
+    if (!message) return false;
+
+    if (anomaly.phase !== 'IDLE') cancelAnomaly();
+    if (bug.phase !== 'IDLE') cancelBug();
+
+    const cardEl = document.querySelector(`[data-case-slug="${slug}"]`);
+    const pos = computeBugOrbScreenPos(cardEl);
+    const still = worldState.reducedMotion || worldState.skipMotion;
+
+    bug.slug = slug;
+    bug.message = message;
+    bug.cardEl = cardEl;
+    bug.screenPos = pos;
+    bug.phaseElapsed = 0;
+    bug.cooldownUntil = performance.now() + BUG_COOLDOWN_MS;
+
+    if (still) {
+      // Reduced motion or MOTION OFF: no orb at all, show static hologram panel only
+      bug.phase = 'BUG_PANEL';
+      world.set({
+        anomalyState: ROBOT_STATES.BUG_TAP,
+        anomalyTimer: BUG_PANEL_HOLD_S,
+        bugPanel: { slug, message, x: pos.x, y: pos.y },
+      });
+      return true;
+    }
+
+    if (!hero.ready || !hero.actionRigReady) return false;
+
+    const tw = toWorld(pos.x, pos.y);
+    bug.orb = effectsManager.spawnOrb({ x: tw.x, y: tw.y, z: 0 }, { scale: 0.82 });
+    bug.phase = 'BUG_WALK';
+
+    const page = world.rectFor('[data-world-corner]') || { left: 0, right: vw };
+    const leftPx = clamp(page.left + ROBOT_PATROL_MARGIN_PX, 40, vw - 40);
+    const rightPx = clamp(page.right - ROBOT_PATROL_MARGIN_PX, 40, vw - 40);
+    const spotPx = clamp(pos.x > vw / 2 ? pos.x - 75 : pos.x + 75, leftPx, rightPx);
+
+    sendRobotTo(robotBrain, toWorld(spotPx, vh).x, {
+      action: 'bugArrive',
+      duration: 2.0,
+      speed: 1.15,
+    });
+    world.set({
+      anomalyState: ROBOT_STATES.BUG_POINT,
+      anomalyTimer: 0,
+      orbPosition: { x: tw.x, y: tw.y },
+      orbTag: { text: 'BUG?', x: pos.x, y: pos.y, status: 'active' },
+    });
+    return true;
+  };
+
+  const updateBug = (dt, time, still) => {
+    const now = performance.now();
+    const cooldownS = Math.max(0, (bug.cooldownUntil - now) / 1000);
+    world.setFrame({ scenario2Cooldown: cooldownS });
+
+    if (worldState.isTyping || worldState.focusedField || worldState.casePreview || !worldState.guideMode) {
+      if (bug.phase !== 'IDLE') cancelBug();
+      return;
+    }
+
+    if (bug.phase === 'IDLE') {
+      const hoveredSlug = worldState.hoveredCard?.slug || null;
+      if (hoveredSlug !== bug.hoverSlug) {
+        bug.hoverSlug = hoveredSlug;
+        bug.hoverStartedAt = now;
+        bug.hoverEvaluated = false;
+      }
+      if (
+        !still &&
+        worldState.activeTab === 'casefiles' &&
+        !worldState.casePreview &&
+        bug.hoverSlug &&
+        !bug.hoverEvaluated &&
+        now - bug.hoverStartedAt >= BUG_HOVER_DELAY_MS &&
+        now >= bug.cooldownUntil &&
+        worldState.scrollVelocity <= 0.8 &&
+        anomaly.phase === 'IDLE' &&
+        (STATE_PRIORITY[robotBrain.state] ?? 0) < STATE_PRIORITY[ROBOT_STATES.BUG_POINT]
+      ) {
+        bug.hoverEvaluated = true;
+        if (BUG_FIXED_MESSAGES[bug.hoverSlug] && Math.random() < BUG_CHANCE) {
+          spawnBug(bug.hoverSlug, false);
+        }
+      }
+      return;
+    }
+
+    bug.phaseElapsed += dt;
+
+    // Keep orb & hologram panel synced with card scroll/resize
+    if (bug.cardEl && document.body.contains(bug.cardEl)) {
+      bug.screenPos = computeBugOrbScreenPos(bug.cardEl);
+    }
+    if (bug.orb) {
+      const tw = toWorld(bug.screenPos.x, bug.screenPos.y);
+      bug.orb.group.position.set(tw.x, tw.y + Math.sin(time * 3.2) * 0.02, 0);
+      bug.orb.update(dt, time);
+      world.setFrame({ orbPosition: { x: tw.x, y: tw.y } });
+      if (bug.phase !== 'BUG_PANEL') {
+        world.setFrame({
+          orbTag: { text: 'BUG?', x: bug.screenPos.x, y: bug.screenPos.y, status: 'active' },
+        });
+      }
+    }
+
+    if (bug.phase === 'BUG_WALK') {
+      world.setFrame({ anomalyState: ROBOT_STATES.BUG_POINT, anomalyTimer: bug.phaseElapsed });
+      const arrived = (robotBrain.state === ROBOT_STATES.STOP_ACTION && robotBrain.currentAction === 'bugArrive')
+        || (robotBrain.state === ROBOT_STATES.IDLE && bug.phaseElapsed > 0.6)
+        || bug.phaseElapsed > 4.0;
+      if (arrived) {
+        bug.phase = 'BUG_POINT';
+        bug.phaseElapsed = 0;
+        pointAt(bug.screenPos, { duration: BUG_POINT_HOLD_S, label: 'BUG?' });
+      }
+    } else if (bug.phase === 'BUG_POINT') {
+      world.setFrame({ anomalyState: ROBOT_STATES.BUG_POINT, anomalyTimer: bug.phaseElapsed });
+      if (bug.phaseElapsed >= BUG_POINT_HOLD_S) {
+        bug.phase = 'BUG_TAP';
+        bug.phaseElapsed = 0;
+        requestRobotState(robotBrain, ROBOT_STATES.BUG_TAP, {
+          currentAction: 'anomalySpot',
+          duration: 0.45,
+          force: true,
+        });
+      }
+    } else if (bug.phase === 'BUG_TAP') {
+      world.setFrame({ anomalyState: ROBOT_STATES.BUG_TAP, anomalyTimer: bug.phaseElapsed });
+      if (bug.phaseElapsed >= 0.35) {
+        bug.phase = 'BUG_PANEL';
+        bug.phaseElapsed = 0;
+        world.set({
+          anomalyState: ROBOT_STATES.BUG_TAP,
+          orbTag: null,
+          bugPanel: {
+            slug: bug.slug,
+            message: bug.message,
+            x: bug.screenPos.x,
+            y: bug.screenPos.y,
+          },
+        });
+      }
+    } else if (bug.phase === 'BUG_PANEL') {
+      const rem = Math.max(0, BUG_PANEL_HOLD_S - bug.phaseElapsed);
+      world.setFrame({ anomalyState: ROBOT_STATES.BUG_TAP, anomalyTimer: rem });
+      if (bug.cardEl && worldState.bugPanel) {
+        worldState.bugPanel.x = bug.screenPos.x;
+        worldState.bugPanel.y = bug.screenPos.y;
+      }
+      if (bug.phaseElapsed >= BUG_PANEL_HOLD_S) {
+        if (bug.orb) {
+          const pos = bug.orb.group.position;
+          effectsManager.burst({ x: pos.x, y: pos.y, z: pos.z }, vw < 768 ? 12 : 18);
+          bug.orb.dispose();
+          bug.orb = null;
+        }
+        bug.phase = 'IDLE';
+        bug.phaseElapsed = 0;
+        bug.cardEl = null;
+        bug.slug = null;
+        world.set({
+          bugPanel: null,
+          orbPosition: null,
+          anomalyState: 'IDLE',
+          anomalyTimer: 0,
+        });
+        if (robotBrain.state === ROBOT_STATES.BUG_TAP || robotBrain.state === ROBOT_STATES.BUG_POINT) {
+          requestRobotState(robotBrain, ROBOT_STATES.IDLE, { duration: 0.5, force: true });
+        }
+      }
+    }
+  };
+
   const start = nowSeconds();
   let raf = 0;
   let last = performance.now();
@@ -2346,19 +3417,53 @@ export async function createWorld(host, onStatus) {
     }
     const dt = Math.min(0.05, (ms - last) / 1000);
     last = ms;
-    restoreActionPose();
     const still = worldState.skipMotion || worldState.reducedMotion;
+    const hitPaused = anomaly.hitPausedUntil > performance.now();
+    const simDt = hitPaused ? 0 : dt;
+    if (!hitPaused) restoreActionPose();
     const time = still ? 0 : (ms - start) / 1000;
     worldState.now = time;
     worldState.idleSeconds = hero.ready ? (performance.now() / 1000) - hero.lastActivity : 0;
     if (hero.lastActivity === 0) hero.lastActivity = nowSeconds();
 
     if (still && worldState.transition) finishTransition();
-    if (!still && worldState.transition) updateTransition(ms / 1000, dt);
-    updateStations(dt, time);
-    updateRobotPatrol(dt);
-    if (!still) applyHead(dt, time);
-    if (!still) applyRobotAction(dt);
+    if (!still && worldState.transition) updateTransition(ms / 1000, simDt);
+    updateStations(simDt, time);
+    updateAnomaly(dt, time, still);
+    updateBug(dt, time, still);
+    if (!hitPaused) {
+      updateRobotPatrol(dt);
+      if (!still) applyHead(dt, time);
+      if (!still) applyRobotAction(dt);
+      if (!still || pointing.active) applyStickPointing(dt);
+    }
+
+    if (worldState.pointAtRequest && worldState.pointAtRequest !== lastPointAtRequest) {
+      lastPointAtRequest = worldState.pointAtRequest;
+      pointAt(lastPointAtRequest.target, lastPointAtRequest.options);
+    }
+
+    if (worldState.forceFollowRequest && worldState.forceFollowRequest !== lastForceFollowRequest) {
+      lastForceFollowRequest = worldState.forceFollowRequest;
+      const dur = 4.5;
+      requestRobotState(robotBrain, ROBOT_STATES.FOLLOW_CURSOR, {
+        duration: dur,
+        currentAction: 'followCursor',
+        force: true,
+      });
+      followCooldownUntil = performance.now() + 25000;
+    }
+
+    if (worldState.spawnAnomalyRequest && worldState.spawnAnomalyRequest !== lastSpawnAnomalyRequest) {
+      lastSpawnAnomalyRequest = worldState.spawnAnomalyRequest;
+      spawnAnomaly(true);
+    }
+
+    if (worldState.spawnBugRequest && worldState.spawnBugRequest !== lastSpawnBugRequest) {
+      lastSpawnBugRequest = worldState.spawnBugRequest;
+      spawnBug(null, true);
+    }
+    effectsManager.update(dt);
     worldState.cursorWorld = toWorld(worldState.cursor.x, worldState.cursor.y);
     if (hero.ready) {
       world.setFrame({ robotWorld: { x: hero.group.position.x, y: hero.group.position.y } });
@@ -2370,15 +3475,16 @@ export async function createWorld(host, onStatus) {
       if (age > 1500) world.clearPageTurn();
     }
 
-    if (worldState.robotBubble && ms > bubbleUntil) {
-      world.set({ robotBubble: null });
-    }
-
     if (still) {
       camera.position.set(0, 0, CAM_Z);
     } else {
       camera.position.x = damp(camera.position.x, (worldState.cursor.nx || 0) * 0.08, 2.5, dt);
       camera.position.y = damp(camera.position.y, -(worldState.cursor.ny || 0) * 0.05, 2.5, dt);
+      if (anomaly.shakeUntil > performance.now() && vw >= 768) {
+        const amp = ANOMALY_SHAKE_PX / pxPerUnit;
+        camera.position.x += (Math.random() - 0.5) * 2 * amp;
+        camera.position.y += (Math.random() - 0.5) * 2 * amp;
+      }
     }
     camera.lookAt(0, 0, 0);
 
@@ -2397,10 +3503,12 @@ export async function createWorld(host, onStatus) {
 
 
   return {
+    pointAt,
     dispose() {
       cancelAnimationFrame(raf);
       clearTimeout(keepAlive);
       resizeObserver.disconnect();
+      guideObserver?.disconnect();
       window.removeEventListener('resize', setSize);
       window.removeEventListener('pointermove', onPointer);
       window.removeEventListener('pointerdown', onPointerDown);
@@ -2412,6 +3520,10 @@ export async function createWorld(host, onStatus) {
       motionQuery.removeEventListener('change', syncPreferences);
       unsubscribe();
       if (hero.mixer) hero.mixer.stopAllAction();
+      if (anomaly.orb) anomaly.orb.dispose();
+      if (bug.orb) bug.orb.dispose();
+      effectsManager.clear();
+      disposeEffectsAssets();
       disposeObject(worldRoot);
       sunDispose();
       scene.environment?.dispose?.();

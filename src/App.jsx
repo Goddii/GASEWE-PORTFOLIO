@@ -3,6 +3,7 @@ import { motion, AnimatePresence } from 'framer-motion';
 import IntroStage from './components/IntroStage';
 import DossierStage from './components/DossierStage';
 import WorldCanvas from './world/WorldCanvas';
+import world from './world/worldStore';
 import useMotionPreferences from './motion/useMotionPreferences';
 import { DURATION, EASE } from './motion/tokens';
 
@@ -25,6 +26,7 @@ export default function App() {
   const handleIntroComplete = useCallback(() => {
     setShowIntro(false);
     setHasOpened(true);
+    world.markIntroSeen();
     window.scrollTo({ top: 0, behavior: 'instant' });
   }, []);
 
@@ -68,7 +70,7 @@ export default function App() {
             }}
             className="fixed inset-0 z-50 overflow-hidden bg-[#0c0f12]"
           >
-            <IntroStage onTransitionComplete={handleIntroComplete} />
+            <IntroStage onTransitionComplete={handleIntroComplete} introSeen={world.state.introSeen} />
           </motion.div>
         )}
       </AnimatePresence>

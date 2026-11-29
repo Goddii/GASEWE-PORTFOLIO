@@ -7,7 +7,37 @@ export const ROBOT_STATES = Object.freeze({
   STOP_ACTION: 'STOP_ACTION',
   INTERACT: 'INTERACT',
   SEATED: 'SEATED',
+  POINTING: 'POINTING',
+  FOLLOW_CURSOR: 'FOLLOW_CURSOR',
+  EASTER_EGG: 'EASTER_EGG',
+  GUIDE_STOP: 'GUIDE_STOP',
+  ANOMALY_SPAWNED: 'ANOMALY_SPAWNED',
+  ANOMALY_SPOT: 'ANOMALY_SPOT',
+  ANOMALY_CHASE: 'ANOMALY_CHASE',
+  ANOMALY_STRIKE: 'ANOMALY_STRIKE',
+  ANOMALY_AFTERMATH: 'ANOMALY_AFTERMATH',
+  BUG_POINT: 'BUG_POINT',
+  BUG_TAP: 'BUG_TAP',
   EXIT: 'EXIT',
+});
+
+export const STATE_PRIORITY = Object.freeze({
+  INTERACT: 9,
+  EASTER_EGG: 8,
+  ANOMALY_SPAWNED: 7,
+  ANOMALY_SPOT: 7,
+  ANOMALY_CHASE: 7,
+  ANOMALY_STRIKE: 7,
+  ANOMALY_AFTERMATH: 7,
+  BUG_POINT: 6,
+  BUG_TAP: 6,
+  POINTING: 5,
+  GUIDE_STOP: 4,
+  FOLLOW_CURSOR: 3,
+  STOP_ACTION: 2,
+  WALK: 1,
+  IDLE: 0,
+  EXIT: 10,
 });
 
 const WALK_PROFILES = [
@@ -53,6 +83,11 @@ export function createRobotBrain() {
     // Set while the dispatch form owns the character's attention so cursor
     // proximity cannot interrupt the typing watch.
     suppressGreeting: false,
+    pointTarget: null,
+    followTimer: 0,
+    guideMode: true,
+    visitCount: 1,
+    easterEggClicks: 0,
   };
 }
 
@@ -76,6 +111,11 @@ export function resetRobotBrain(brain, positionX, yaw = 0) {
     clockSeconds: 0,
     pendingAction: null,
     suppressGreeting: false,
+    pointTarget: null,
+    followTimer: 0,
+    guideMode: brain.guideMode ?? true,
+    visitCount: brain.visitCount ?? 1,
+    easterEggClicks: 0,
     initialized: true,
   });
 }
@@ -174,17 +214,29 @@ function snapshot(brain) {
     targetX: brain.targetX,
     yaw: brain.yaw,
     actionYaw: brain.actionYaw,
+    pointTarget: brain.pointTarget,
+    followTimer: brain.followTimer,
+    guideMode: brain.guideMode,
+    visitCount: brain.visitCount,
+    easterEggClicks: brain.easterEggClicks,
   };
 }
 
 export function requestRobotState(brain, state, options = {}) {
   if (!Object.values(ROBOT_STATES).includes(state)) return false;
+  // Arbitration check: do not interrupt higher priority states unless forced
+  const currentPriority = STATE_PRIORITY[brain.state] ?? 0;
+  const newPriority = STATE_PRIORITY[state] ?? 0;
+  if (!options.force && currentPriority > newPriority && brain.stateRemaining > 0) {
+    return false;
+  }
   brain.initialized = true;
   brain.state = state;
   brain.currentAction = options.currentAction || state.toLowerCase();
   brain.speedProfile = '—';
   brain.speedMultiplier = 0;
   brain.pendingAction = null;
+  if (options.pointTarget !== undefined) brain.pointTarget = options.pointTarget;
   const randomValue = options.random || Math.random;
   brain.stateRemaining = options.duration ?? (
     state === ROBOT_STATES.SEATED
@@ -193,11 +245,12 @@ export function requestRobotState(brain, state, options = {}) {
         ? 0.7
         : Infinity
   );
-  if (state === ROBOT_STATES.EXIT) {
+  if (state === ROBOT_STATES.EXIT || state === ROBOT_STATES.ANOMALY_CHASE) {
     brain.targetX = options.targetX ?? brain.targetX;
-    brain.speedProfile = options.speedProfile || 'medium';
-    brain.speedMultiplier = options.speedMultiplier || 1;
-    beginTurn(brain, Math.sign(brain.targetX - brain.positionX));
+    brain.speedProfile = options.speedProfile || (state === ROBOT_STATES.ANOMALY_CHASE ? 'fast' : 'medium');
+    brain.speedMultiplier = options.speedMultiplier || (state === ROBOT_STATES.ANOMALY_CHASE ? 1.85 : 1);
+    const dir = Math.sign(brain.targetX - brain.positionX);
+    if (dir) beginTurn(brain, dir);
   }
   return true;
 }
@@ -233,6 +286,15 @@ export function updateRobotBrain(brain, {
   }
 
   if (motionDisabled) {
+    if (!brain.guideMode || brain.state === ROBOT_STATES.GUIDE_STOP) {
+      brain.state = ROBOT_STATES.GUIDE_STOP;
+      brain.currentAction = 'guideStop';
+      brain.speedProfile = '—';
+      brain.speedMultiplier = 0;
+      brain.targetX = positionX;
+      brain.actionYaw = 0;
+      return snapshot(brain);
+    }
     brain.state = ROBOT_STATES.IDLE;
     brain.currentAction = 'static';
     brain.speedProfile = '—';
@@ -246,13 +308,12 @@ export function updateRobotBrain(brain, {
   if (!brain.initialized) resetRobotBrain(brain, positionX);
 
   // Proximity greeting prioritises attention over patrol, but it must not
-  // interrupt a held interaction (typing at the form) or a latched greeting.
+  // interrupt a held interaction, pointing, easter egg, or higher priority states.
   if (
     cursorNear &&
     !brain.waveLatchNear &&
     !brain.suppressGreeting &&
-    brain.state !== ROBOT_STATES.INTERACT &&
-    brain.state !== ROBOT_STATES.SEATED
+    (STATE_PRIORITY[brain.state] ?? 0) < STATE_PRIORITY[ROBOT_STATES.STOP_ACTION]
   ) {
     brain.waveLatchNear = true;
     brain.waveResumeAt = null;
@@ -280,11 +341,19 @@ export function updateRobotBrain(brain, {
     if (Math.abs(brain.targetX - brain.positionX) < 0.002) {
       brain.positionX = brain.targetX;
       if (brain.state === ROBOT_STATES.EXIT) {
-        brain.state = ROBOT_STATES.IDLE;
-        brain.currentAction = 'idle';
-        brain.speedProfile = '—';
-        brain.speedMultiplier = 0;
-        brain.stateRemaining = 0.7;
+        if (!brain.guideMode) {
+          brain.state = ROBOT_STATES.GUIDE_STOP;
+          brain.currentAction = 'guideStop';
+          brain.speedProfile = '—';
+          brain.speedMultiplier = 0;
+          brain.stateRemaining = Infinity;
+        } else {
+          brain.state = ROBOT_STATES.IDLE;
+          brain.currentAction = 'idle';
+          brain.speedProfile = '—';
+          brain.speedMultiplier = 0;
+          brain.stateRemaining = 0.7;
+        }
       } else if (brain.pendingAction) {
         const pending = brain.pendingAction;
         brain.pendingAction = null;
@@ -325,7 +394,62 @@ export function updateRobotBrain(brain, {
       }
       beginWalk(brain, positionX, leftBound, rightBound, random);
     }
-  } else if (brain.state === ROBOT_STATES.INTERACT || brain.state === ROBOT_STATES.SEATED) {
+  } else if (brain.state === ROBOT_STATES.FOLLOW_CURSOR) {
+    brain.stateRemaining -= deltaSeconds;
+    brain.followTimer = Math.max(0, brain.stateRemaining);
+    if (brain.stateRemaining <= 0) {
+      // Follow ended: "loses interest" with lookAway or shrug, then resumes patrol
+      const interestAction = random() < 0.5 ? 'lookAway' : 'shrug';
+      beginStopAction(brain, random, [interestAction], {
+        action: interestAction,
+        duration: getRobotActionDuration(interestAction),
+      });
+      brain.followTimer = 0;
+      updateTurn(brain, deltaSeconds);
+      return snapshot(brain);
+    }
+    const distToTarget = Math.abs(brain.targetX - positionX);
+    const direction = Math.sign(brain.targetX - positionX);
+    if (direction) beginTurn(brain, direction);
+    if (distToTarget > 0.04) {
+      const step = baseSpeed * 1.0 * deltaSeconds;
+      brain.positionX = positionX + direction * Math.min(distToTarget, step);
+      brain.currentAction = 'walk';
+      brain.speedProfile = 'medium';
+      brain.speedMultiplier = 1.0;
+    } else {
+      brain.positionX = positionX;
+      brain.currentAction = 'idle';
+      brain.speedProfile = '—';
+      brain.speedMultiplier = 0;
+    }
+  } else if (brain.state === ROBOT_STATES.ANOMALY_CHASE) {
+    const direction = Math.sign(brain.targetX - positionX);
+    const dist = Math.abs(brain.targetX - positionX);
+    if (direction && dist > 0.02) beginTurn(brain, direction);
+    const mult = brain.speedMultiplier || 1.85;
+    const step = baseSpeed * mult * deltaSeconds;
+    if (dist > 0.02) {
+      brain.positionX = positionX + direction * Math.min(dist, step);
+      brain.currentAction = 'walk';
+      brain.speedProfile = 'fast';
+      brain.speedMultiplier = mult;
+    } else {
+      brain.positionX = brain.targetX;
+      brain.currentAction = 'idle';
+      brain.speedMultiplier = 0;
+    }
+  } else if (brain.state === ROBOT_STATES.POINTING) {
+    brain.stateRemaining -= deltaSeconds;
+    if (brain.stateRemaining <= 0) {
+      brain.state = ROBOT_STATES.IDLE;
+      brain.currentAction = 'idle';
+      brain.speedProfile = '—';
+      brain.speedMultiplier = 0;
+      brain.stateRemaining = 0.5;
+      brain.pointTarget = null;
+    }
+  } else if (brain.state === ROBOT_STATES.INTERACT || brain.state === ROBOT_STATES.SEATED || brain.state === ROBOT_STATES.EASTER_EGG) {
     brain.stateRemaining -= deltaSeconds;
     if (brain.stateRemaining <= 0) {
       brain.state = ROBOT_STATES.IDLE;

@@ -171,6 +171,108 @@ const pointAtMonitor = (progress) => {
   };
 };
 
+const lookAway = (progress) => {
+  const t = Math.sin(progress * Math.PI);
+  return {
+    Neck_1_022: { y: -0.32 * t },
+    Head_023: { y: -0.58 * t, x: 0.12 * t },
+    Spine3_J_018: { y: -0.1 * t },
+  };
+};
+
+const shrug = (progress) => {
+  const lift = Math.sin(progress * Math.PI);
+  return {
+    L_Shoulder_J_025: { z: 0.35 * lift, x: -0.1 * lift },
+    R_Shoulder_J_048: { z: -0.35 * lift, x: -0.1 * lift },
+    L_Elbow_J_026: { z: 0.38 * lift },
+    R_Elbow_J_049: { z: -0.38 * lift },
+    Head_023: { x: 0.14 * lift, z: 0.18 * lift },
+  };
+};
+
+// Phase 3: Easter egg — stick flourish (0..0.46) followed by a polite bow (0.46..1).
+const easterEggBow = (progress) => {
+  if (progress < 0.46) {
+    const p = progress / 0.46;
+    const lift = Math.sin(p * Math.PI);
+    const spin = p * Math.PI * 2;
+    return {
+      R_Shoulder_J_048: { z: 0.55 * lift, x: -0.35 * lift },
+      R_Elbow_J_049: { z: -0.35 * lift },
+      R_Wrist_J_050: { x: spin },
+      Head_023: { y: 0.18 * lift, x: -0.08 * lift },
+    };
+  }
+  const b = (progress - 0.46) / 0.54;
+  const bow = Math.sin(b * Math.PI);
+  return {
+    Hip_J_02: { x: 0.24 * bow },
+    Spine1_J_016: { x: 0.14 * bow },
+    Spine2_J_017: { x: 0.12 * bow },
+    Spine3_J_018: { x: 0.1 * bow },
+    Head_023: { x: 0.22 * bow },
+    L_Shoulder_J_025: { z: -0.25 * bow, x: 0.15 * bow },
+    R_Shoulder_J_048: { z: 0.25 * bow, x: 0.15 * bow },
+  };
+};
+
+// Round 4: Anomaly spot — head snaps toward orb, stick raised in alert.
+const anomalySpot = (progress) => {
+  const alert = Math.min(1, progress * 4) * Math.min(1, (1 - progress) * 4 + 0.35);
+  return {
+    R_Shoulder_J_048: { z: 0.62 * alert, x: -0.22 * alert },
+    R_Elbow_J_049: { z: -0.52 * alert },
+    R_Wrist_J_050: { x: -0.18 * alert },
+    Head_023: { x: -0.12 * alert, y: 0.15 * alert },
+    Neck_1_022: { x: -0.06 * alert },
+  };
+};
+
+// Round 4: Anomaly strike — overhead wind-up (0..0.42), downward swing (0.42..0.72), follow-through.
+const anomalyStrike = (progress) => {
+  if (progress < 0.42) {
+    const p = smoothstep(progress / 0.42);
+    return {
+      R_Shoulder_J_048: { z: 1.45 * p, x: -0.2 * p },
+      R_Elbow_J_049: { z: -0.35 * p },
+      R_Wrist_J_050: { x: -0.25 * p },
+      Spine2_J_017: { x: -0.14 * p },
+      Spine3_J_018: { x: -0.12 * p },
+      Head_023: { x: -0.12 * p },
+    };
+  }
+  if (progress < 0.72) {
+    const s = smoothstep((progress - 0.42) / 0.3);
+    return {
+      R_Shoulder_J_048: { z: 1.45 * (1 - s) - 0.15 * s, x: -0.2 * (1 - s) - 0.72 * s },
+      R_Elbow_J_049: { z: -0.35 * (1 - s) - 0.1 * s },
+      R_Wrist_J_050: { x: -0.25 * (1 - s) + 0.42 * s },
+      Spine2_J_017: { x: -0.14 * (1 - s) + 0.18 * s },
+      Spine3_J_018: { x: -0.12 * (1 - s) + 0.14 * s },
+      Head_023: { x: 0.12 * s },
+    };
+  }
+  const r = smoothstep((progress - 0.72) / 0.28);
+  return {
+    R_Shoulder_J_048: { z: -0.15 * (1 - r), x: -0.72 * (1 - r) },
+    R_Elbow_J_049: { z: -0.1 * (1 - r) },
+    R_Wrist_J_050: { x: 0.42 * (1 - r) },
+    Spine2_J_017: { x: 0.18 * (1 - r) },
+    Spine3_J_018: { x: 0.14 * (1 - r) },
+    Head_023: { x: 0.12 * (1 - r) },
+  };
+};
+
+// Round 4: Anomaly aftermath — lowered stick + satisfied nod.
+const anomalyAftermath = (progress) => {
+  const nod = Math.sin(progress * Math.PI * 2) * Math.sin(progress * Math.PI);
+  return {
+    Head_023: { x: 0.26 * nod },
+    Neck_1_022: { x: 0.12 * nod },
+  };
+};
+
 const DEFINITIONS = {
   lookAround: { duration: 3.6, sample: lookAround },
   stretchArms: { duration: 3.8, sample: stretchArms },
@@ -184,6 +286,12 @@ const DEFINITIONS = {
   typingAtDesk: { duration: 7, sample: typingAtDesk },
   sitAtDesk: { duration: 6, sample: sitAtDesk },
   pointAtMonitor: { duration: 3.2, sample: pointAtMonitor },
+  lookAway: { duration: 1.8, sample: lookAway },
+  shrug: { duration: 2.0, sample: shrug },
+  easterEggBow: { duration: 2.2, sample: easterEggBow },
+  anomalySpot: { duration: 0.6, sample: anomalySpot },
+  anomalyStrike: { duration: 0.75, sample: anomalyStrike },
+  anomalyAftermath: { duration: 1.2, sample: anomalyAftermath },
 };
 
 export const ROBOT_ACTION_NAMES = Object.freeze(Object.keys(DEFINITIONS));

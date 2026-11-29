@@ -247,6 +247,165 @@
   to { opacity: 1; transform: translate(-50%, -100%); }
 }
 
+/* ---------- stick contact point pulse & target glow ---------- */
+
+.robot-point-pulse {
+  position: fixed;
+  pointer-events: none;
+  z-index: 55;
+  width: 28px;
+  height: 28px;
+  transform: translate(-50%, -50%);
+}
+
+.robot-point-pulse__ring {
+  position: absolute;
+  inset: 0;
+  border: 1.5px solid #00f0ff;
+  border-radius: 9999px;
+  box-shadow: 0 0 10px #00f0ff, inset 0 0 8px rgba(0, 240, 255, 0.4);
+  animation: robot-pulse-expand 0.9s cubic-bezier(0.1, 0.8, 0.3, 1) forwards;
+}
+
+.robot-point-pulse__cross-h {
+  position: absolute;
+  top: 50%;
+  left: 3px;
+  right: 3px;
+  height: 1px;
+  background: #67e8f9;
+  transform: translateY(-50%);
+  opacity: 0.85;
+}
+
+.robot-point-pulse__cross-v {
+  position: absolute;
+  left: 50%;
+  top: 3px;
+  bottom: 3px;
+  width: 1px;
+  background: #67e8f9;
+  transform: translateX(-50%);
+  opacity: 0.85;
+}
+
+@keyframes robot-pulse-expand {
+  0% { transform: scale(0.25); opacity: 1; }
+  65% { transform: scale(1.35); opacity: 0.9; }
+  100% { transform: scale(1.85); opacity: 0; }
+}
+
+.robot-target-glow {
+  outline: 1.5px solid #00f0ff !important;
+  box-shadow: 0 0 20px rgba(0, 240, 255, 0.7), inset 0 0 12px rgba(0, 240, 255, 0.3) !important;
+  transition: outline 0.2s ease, box-shadow 0.2s ease !important;
+}
+
+.robot-confetti {
+  position: fixed;
+  pointer-events: none;
+  z-index: 54;
+  width: 0;
+  height: 0;
+}
+
+.robot-confetti__dot {
+  position: absolute;
+  width: 4px;
+  height: 4px;
+  border-radius: 1px;
+  background: #22d3ee;
+  box-shadow: 0 0 6px #00f0ff;
+  animation: robot-confetti-burst 850ms cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+
+@keyframes robot-confetti-burst {
+  0% {
+    transform: translate(0, 0) scale(1);
+    opacity: 1;
+  }
+  100% {
+    transform: translate(var(--dx), var(--dy)) scale(0.2);
+    opacity: 0;
+  }
+}
+
+/* ---------- anomaly & bug orb tag ---------- */
+
+.orb-tag {
+  position: fixed;
+  z-index: 46;
+  transform: translate(-50%, calc(-100% - 14px));
+  padding: 2px 7px;
+  border: 1px solid rgba(0, 240, 255, 0.48);
+  border-radius: 3px;
+  background: rgba(4, 12, 16, 0.88);
+  color: #67e8f9;
+  font-family: var(--id-font-mono);
+  font-size: 8px;
+  letter-spacing: 0.18em;
+  text-transform: uppercase;
+  white-space: nowrap;
+  pointer-events: none;
+  box-shadow: 0 0 12px rgba(0, 240, 255, 0.16);
+}
+
+.orb-tag.is-squashed {
+  border-color: rgba(52, 211, 153, 0.7);
+  color: #6ee7b7;
+}
+
+/* ---------- Scenario 2 hologram panel (Found Bug) ---------- */
+
+.bug-hologram {
+  position: fixed;
+  z-index: 48;
+  width: min(268px, calc(100vw - 32px));
+  transform: translate(-50%, -100%);
+  padding: 9px 11px;
+  border: 1px solid rgba(0, 240, 255, 0.45);
+  border-radius: 6px;
+  background: rgba(5, 14, 20, 0.94);
+  backdrop-filter: blur(8px);
+  box-shadow: 0 10px 30px rgba(0, 0, 0, 0.55), 0 0 18px rgba(0, 240, 255, 0.14);
+  color: #d8f8ff;
+  font-family: var(--id-font-mono);
+  font-size: 10px;
+  line-height: 1.5;
+  pointer-events: none;
+  animation: bug-holo-in 220ms cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+.bug-hologram__head {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-bottom: 4px;
+  color: #22d3ee;
+  font-size: 8px;
+  letter-spacing: 0.16em;
+  text-transform: uppercase;
+}
+
+.bug-hologram__dot {
+  width: 5px;
+  height: 5px;
+  border-radius: 999px;
+  background: #00f0ff;
+  box-shadow: 0 0 8px #00f0ff;
+}
+
+.bug-hologram__msg {
+  margin: 0;
+  color: #cbd5e1;
+  font-size: 10px;
+}
+
+@keyframes bug-holo-in {
+  from { opacity: 0; transform: translate(-50%, calc(-100% + 6px)) scale(0.94); }
+  to { opacity: 1; transform: translate(-50%, -100%) scale(1); }
+}
+
 /* ---------- station anchors (open page area, never a viewer box) ---------- */
 
 .world-anchor {
