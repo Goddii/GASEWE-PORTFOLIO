@@ -21,8 +21,10 @@ import { modelCredits } from '../data/modelCredits';
  */
 export default function DossierStage({ onReplayIntro }) {
   const [activeTab, setActiveTab] = useState('dossier');
+  const [requestedCaseSlug, setRequestedCaseSlug] = useState(null);
   const [pageTurnKey, setPageTurnKey] = useState(0);
   const [skipMotion, setSkipMotion] = useState(world.state.skipMotion);
+  const [guideMode, setGuideMode] = useState(world.state.guideMode);
   const pageTurnTimer = useRef(null);
   const { reducedMotion: prefersReducedMotion, isCompact, isTouch } = useMotionPreferences();
   const isMobile = isCompact;
@@ -37,6 +39,10 @@ export default function DossierStage({ onReplayIntro }) {
   useEffect(() => {
     world.setTab(activeTab);
   }, [activeTab]);
+
+  useEffect(() => world.subscribe((snap) => {
+    setGuideMode(snap.guideMode);
+  }), []);
 
   useEffect(() => () => {
     window.clearTimeout(pageTurnTimer.current);
@@ -54,7 +60,8 @@ export default function DossierStage({ onReplayIntro }) {
   // Immediate navigation. The sheet turn is purely decorative and does not
   // wait for, or reserve, the robot: the tab commits on the click, and the
   // robot resumes its own life after the page swap.
-  const handleSelectTab = (tabKey) => {
+  const handleSelectTab = (tabKey, caseSlug = null) => {
+    setRequestedCaseSlug(caseSlug);
     if (tabKey === activeTab) return;
     commitTab(tabKey);
 
@@ -220,6 +227,21 @@ export default function DossierStage({ onReplayIntro }) {
               <span className="hidden md:inline">MOTION {skipMotion ? 'OFF' : 'ON'}</span>
             </button>
 
+            <button
+              type="button"
+              onClick={() => world.setGuideMode(!guideMode)}
+              aria-pressed={!guideMode}
+              title={guideMode ? 'Send the robot guide off screen' : 'Call the robot guide back'}
+              className={`flex min-h-11 items-center gap-1.5 px-3 text-xs font-mono border rounded transition-all duration-150 cursor-pointer ${
+                !guideMode
+                  ? 'text-amber-300 border-amber-400/40 bg-amber-500/10'
+                  : 'text-slate-400 hover:text-cyan-300 hover:border-cyan-400/40 border-white/10 bg-white/[0.02]'
+              }`}
+            >
+              <span aria-hidden="true">{guideMode ? '✕' : '◎'}</span>
+              <span>{guideMode ? 'Skip guide' : 'Call guide'}</span>
+            </button>
+
             <a
               href={profileData.cvPath}
               download
@@ -356,9 +378,9 @@ export default function DossierStage({ onReplayIntro }) {
 
                   {/* Render the Active Chapter Page Component (Expansive Full Width) */}
                   {activeTab === 'dossier' && (
-                    <DossierPage onNavigate={handleSelectTab} />
+                    <DossierPage onNavigate={handleSelectTab} motionOff={skipMotion} />
                   )}
-                  {activeTab === 'casefiles' && <CaseFilesPage />}
+                  {activeTab === 'casefiles' && <CaseFilesPage initialCaseSlug={requestedCaseSlug} />}
                   {activeTab === 'credentials' && <CredentialsPage />}
                   {activeTab === 'dispatch' && <DispatchPage />}
                 </motion.div>
@@ -398,6 +420,15 @@ export default function DossierStage({ onReplayIntro }) {
             >
               <span>↺</span>
               <span>Replay Opening Stage</span>
+            </button>
+            <span>·</span>
+            <button
+              type="button"
+              onClick={() => world.forgetVisitor()}
+              title="Clear saved visit count, intro memory, and guide preference"
+              className="hover:text-cyan-400 transition-colors cursor-pointer underline underline-offset-2 decoration-slate-700 hover:decoration-cyan-400"
+            >
+              Forget me
             </button>
             <span>·</span>
             <span>EXPANSIVE PHYSICAL DOSSIER v2.7</span>
