@@ -60,9 +60,9 @@ export const profileData = {
   credentials: [
     {
       role: "1st Place Champion",
-      organization: "Jitume Tech Challenge (Konza Technopolis / ICT Authority)",
+      organization: "Jitume Tech Challenge (Jitume Digital Media Factory/ Konza Technopolis / ICT Authority)",
       period: "2026",
-      detail: "Awarded 1st place nationwide for architecting 'The Exodus' — an autonomous multi-agent AI pipeline transforming meeting transcripts into validated client briefs and proposals using NVIDIA NIM microservices."
+      detail: "Awarded 1st place for team challenge 'The Exodus' — an autonomous multi-agent AI pipeline transforming meeting transcripts into validated client briefs and proposals using NVIDIA NIM microservices."
     },
     {
       role: "Software Engineering Specialization",
