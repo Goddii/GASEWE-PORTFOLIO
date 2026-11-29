@@ -14,12 +14,17 @@ import { EASE } from '../motion/tokens';
  * blank frame. Video scrubbing, skip, replay and reduced-motion bypass are
  * unchanged in behaviour.
  */
-export default function IntroStage({ onTransitionComplete }) {
+export default function IntroStage({ onTransitionComplete, introSeen = false }) {
   const videoRef = useRef(null);
   const hasTransitionedRef = useRef(false);
   const [isPlaying, setIsPlaying] = useState(false);
+  const [isBuffering, setIsBuffering] = useState(false);
   const [progress, setProgress] = useState(0);
-  const [videoSource, setVideoSource] = useState('');
+  const [videoSource] = useState(() => {
+    if (typeof window === 'undefined') return '/Folder_video1.mp4';
+    const useCompactVideo = window.matchMedia('(max-width: 900px), (pointer: coarse)').matches;
+    return useCompactVideo ? '/video_1.mp4' : '/Folder_video1.mp4';
+  });
   const { reducedMotion, isTouch } = useMotionPreferences();
 
   const { ref: depthRef, pointerProps } = usePointerDepth({
@@ -27,11 +32,6 @@ export default function IntroStage({ onTransitionComplete }) {
     maxShift: 10,
     disabled: reducedMotion || isTouch,
   });
-
-  useEffect(() => {
-    const useCompactVideo = window.matchMedia('(max-width: 900px), (pointer: coarse)').matches;
-    setVideoSource(useCompactVideo ? '/video_1.mp4' : '/Folder_video1.mp4');
-  }, []);
 
   // Transition trigger with guard against duplicate triggers
   const triggerTransition = useCallback(() => {
@@ -114,11 +114,15 @@ export default function IntroStage({ onTransitionComplete }) {
       {/* Full-Bleed Video Element — scaled slightly so pointer depth never exposes an edge */}
       <video
         ref={videoRef}
-        src={videoSource || undefined}
-        poster="/HERO%20IMAGE_2K.jpg"
+        src={videoSource}
+        poster="/hero-image-2k.jpg"
         muted
         playsInline
-        preload="metadata"
+        preload="auto"
+        onCanPlay={() => setIsBuffering(false)}
+        onPlaying={() => setIsBuffering(false)}
+        onWaiting={() => setIsBuffering(true)}
+        onError={() => triggerTransition()}
         onTimeUpdate={handleTimeUpdate}
         onEnded={handleVideoEnded}
         onClick={handleStageClick}
@@ -205,10 +209,14 @@ export default function IntroStage({ onTransitionComplete }) {
             e.stopPropagation();
             triggerTransition();
           }}
-          className="group flex min-h-11 items-center gap-1.5 px-3.5 rounded-full bg-black/60 hover:bg-black/85 border border-white/10 hover:border-cyan-400/40 text-xs font-mono tracking-wider text-slate-300 hover:text-cyan-300 transition-all duration-200 backdrop-blur-md shadow-xl cursor-pointer"
+          className={`group flex min-h-11 items-center gap-1.5 px-3.5 rounded-full backdrop-blur-md shadow-xl cursor-pointer text-xs font-mono tracking-wider transition-all duration-200 ${
+            introSeen
+              ? 'bg-cyan-500/20 hover:bg-cyan-500/30 border border-cyan-400/70 text-cyan-200 shadow-[0_0_20px_rgba(0,240,255,0.3)]'
+              : 'bg-black/60 hover:bg-black/85 border border-white/10 hover:border-cyan-400/40 text-slate-300 hover:text-cyan-300'
+          }`}
           aria-label="Skip to Chapter 01 Dossier"
         >
-          <span>SKIP INTRO</span>
+          <span>{introSeen ? 'SKIP INTRO · WELCOME BACK' : 'SKIP INTRO'}</span>
           <span className="text-cyan-400 group-hover:translate-x-0.5 transition-transform duration-200">
             →
           </span>
@@ -264,8 +272,8 @@ export default function IntroStage({ onTransitionComplete }) {
       <div className="intro-stage__progress absolute left-0 right-0 z-30 pointer-events-none">
         <div className="flex items-end justify-between gap-4 px-5 sm:px-10 lg:px-14 pb-2.5 font-mono text-[9px] tracking-[0.2em] uppercase text-slate-400/80">
           <span className="flex items-center gap-2">
-            <span className={`w-1.5 h-1.5 rounded-full ${isPlaying ? 'bg-cyan-400' : 'bg-slate-500'} transition-colors`} />
-            {isPlaying ? 'Sequence running' : 'Awaiting input'}
+            <span className={`w-1.5 h-1.5 rounded-full ${isBuffering ? 'bg-amber-400 animate-pulse' : isPlaying ? 'bg-cyan-400' : 'bg-slate-500'} transition-colors`} />
+            {isBuffering ? 'Buffering footage' : isPlaying ? 'Sequence running' : 'Awaiting input'}
           </span>
           <span className="tabular-nums text-slate-300">{String(progressPercent).padStart(3, '0')} / 100</span>
         </div>
