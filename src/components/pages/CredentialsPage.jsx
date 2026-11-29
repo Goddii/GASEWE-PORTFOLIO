@@ -43,7 +43,11 @@ export default function CredentialsPage() {
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-center">
         <div className="lg:col-span-7 space-y-5">
           <div>
-            <h2 className="font-display text-2xl sm:text-3xl font-bold text-white">
+            <h2
+              data-guide="credentials-heading"
+              data-guide-text="Verified track record and technical education."
+              className="font-display text-2xl sm:text-3xl font-bold text-white"
+            >
               Engineering Milestones &amp; Academic Background
             </h2>
             <p className="text-xs font-mono text-slate-400 mt-1">

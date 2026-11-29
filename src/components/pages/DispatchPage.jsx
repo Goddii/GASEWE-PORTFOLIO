@@ -77,7 +77,11 @@ export default function DispatchPage() {
         <Reveal className="lg:col-span-7">
         <div className="space-y-5">
           <div>
-            <h2 className="font-display text-2xl sm:text-3xl font-bold text-white">
+            <h2
+              data-guide="dispatch-heading"
+              data-guide-text="Transmit an engineering brief or inquiry."
+              className="font-display text-2xl sm:text-3xl font-bold text-white"
+            >
               Transmit an Engineering Brief
             </h2>
             <p className="text-xs font-mono text-slate-400 mt-1">

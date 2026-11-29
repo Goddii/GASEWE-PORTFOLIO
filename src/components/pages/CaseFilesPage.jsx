@@ -16,8 +16,12 @@ import { DURATION, EASE, SPRING } from '../../motion/tokens';
  * - Verified GitHub repository links
  * - Deep engineering challenge and trade-off notes
  */
-export default function CaseFilesPage() {
-  const [selectedCaseSlug, setSelectedCaseSlug] = useState(null);
+export default function CaseFilesPage({ initialCaseSlug = null }) {
+  const [selectedCaseSlug, setSelectedCaseSlug] = useState(initialCaseSlug);
+
+  useEffect(() => {
+    setSelectedCaseSlug(initialCaseSlug);
+  }, [initialCaseSlug]);
   const [previewedCaseSlug, setPreviewedCaseSlug] = useState(null);
   const [filter, setFilter] = useState('all');
   const [isTouch, setIsTouch] = useState(false);
@@ -354,7 +358,11 @@ export default function CaseFilesPage() {
             <Reveal>
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
               <div>
-                <h2 className="font-display text-2xl sm:text-3xl font-bold text-white">
+                <h2
+                  data-guide="casefiles-heading"
+                  data-guide-text="Engineering deployments and live case studies."
+                  className="font-display text-2xl sm:text-3xl font-bold text-white"
+                >
                   Engineering Deployments &amp; Case Studies
                 </h2>
                 <p className="text-xs font-mono text-slate-400 mt-1">
