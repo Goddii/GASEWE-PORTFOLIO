@@ -73,6 +73,6 @@ export const experience = [
     org: 'Jitume Tech Challenge & Moringa Track',
     summary:
       'Awarded 1st place for "The Exodus", an AI agent architecture transforming client meeting transcripts into technical briefs and pricing models; 3rd place on the Moringa health track.',
-    highlights: ['1st Place National Winner', 'Agentic AI Systems', 'Rapid Prototyping'],
+    highlights: ['1st Place Winner', 'Agentic AI Systems', 'Rapid Prototyping'],
   },
 ];

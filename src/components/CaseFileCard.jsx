@@ -52,7 +52,7 @@ export default function CaseFileCard({
           {caseItem.award && (
             <div className="absolute top-3 right-3 px-2.5 py-0.5 rounded bg-cyan-500/20 backdrop-blur-md border border-cyan-400/40 font-mono text-[10px] text-cyan-300 font-semibold uppercase flex items-center gap-1.5 shadow-[0_0_10px_rgba(0,240,255,0.2)]">
               <span aria-hidden="true">🏆</span>
-              <span>1st Place National</span>
+              <span>1st Place Winner</span>
             </div>
           )}
           {caseItem.live && (

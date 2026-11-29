@@ -2,7 +2,7 @@
  * Project data — single source of truth for the "Selected work" and "Engineering map" sections.
  *
  * Flagship builds:
- *   1. The Exodus (Agentic AI workflow system, Jitume Hackathon 1st Place National Winner)
+ *   1. The Exodus (Agentic AI workflow system, Jitume Hackathon 1st Place Winner)
  *   2. Vyloc (Fintech wallet, Safaricom Daraja M-Pesa STK push, JWT auth, PostgreSQL data layer)
  */
 export const projects = [

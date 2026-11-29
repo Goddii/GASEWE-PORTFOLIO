@@ -53,7 +53,7 @@ export const DISCIPLINES = {
     sub: 'NVIDIA NIM · LLM PIPELINES · PYDANTIC',
     summary:
       'Autonomous multi-agent orchestration pipelines transforming unstructured conversational audio into deterministic production briefs and pricing models. Built with NVIDIA NIM inference microservices, strict Pydantic JSON schema contracts, and human-in-the-loop validation.',
-    metric: '1st Place National Champion // Deterministic Pydantic Schemas',
+    metric: '1st Place Champion // Deterministic Pydantic Schemas',
     pos: { x: 50, y: 18 },
     projects: ['the-exodus'],
   },

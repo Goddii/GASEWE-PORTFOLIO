@@ -18,16 +18,16 @@ export const profileData = {
   cvPath: "/Godwin_Odhiambo_CV_Full.pdf",
 
   executiveSummary:
-    "Full-stack engineer and product builder grounded in three years of physical branch operations and client credit risk modeling before software engineering. 1st Place National Champion at the Jitume Tech Challenge. Specializes in building deterministic multi-agent AI systems, resilient fintech payment integrations (M-Pesa Daraja STK), and scalable distributed web architectures.",
+    "Full-stack engineer and product builder grounded in three years of physical branch operations and client credit risk modeling before software engineering. 1st Place Champion at the Jitume Tech Challenge. Specializes in building deterministic multi-agent AI systems, resilient fintech payment integrations (M-Pesa Daraja STK), and scalable distributed web architectures.",
 
   operationalPhilosophy:
     "Software doesn't live in a theoretical bubble: networks disconnect, webhook deliveries duplicate, and reconciliation errors cost real capital. My operational background in high-volume branch distribution taught me to build defensive, schema-strict systems designed for how humans and money actually move.",
 
   metrics: [
-    { label: "Engineering Recognition", value: "1st Place National Champion" },
-    { label: "Core Operations Experience", value: "3+ Years Branch Management" },
-    { label: "AI & Fintech Pipelines", value: "Multi-Agent & M-Pesa STK" },
-    { label: "Availability", value: "Immediate / Contract & Full-time" }
+    { label: "Engineering Recognition", value: "1st Place (team), Jitume Tech Challenge" },
+    { label: "Core Operations Experience", value: "3+ Years Branch Operations & Credit" },
+    { label: "Delivery", value: "Full-Stack Apps & Motion Systems" },
+    { label: "Availability", value: "Immediate / Internship, Junior & Contract" }
   ],
 
   stackCategories: [
@@ -38,7 +38,7 @@ export const profileData = {
     {
       id: "core",
       label: "Languages & Frameworks",
-      skills: ["React", "TypeScript", "Python", "JavaScript (ES6+)", "Flask", "Node.js", "Tailwind CSS"]
+      skills: ["React", "TypeScript", "Python", "JavaScript (ES6+)", "Flask", "Node.js", "Tailwind CSS", "Three.js / React Three Fiber", "GSAP"]
     },
     {
       id: "ai",
@@ -59,7 +59,7 @@ export const profileData = {
 
   credentials: [
     {
-      role: "1st Place National Champion",
+      role: "1st Place Champion",
       organization: "Jitume Tech Challenge (Konza Technopolis / ICT Authority)",
       period: "2026",
       detail: "Awarded 1st place nationwide for architecting 'The Exodus' — an autonomous multi-agent AI pipeline transforming meeting transcripts into validated client briefs and proposals using NVIDIA NIM microservices."
