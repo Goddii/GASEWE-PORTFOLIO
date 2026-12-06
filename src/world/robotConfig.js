@@ -1,5 +1,6 @@
 export const ROBOT_HEIGHT_PX = 140;
 export const ROBOT_HEIGHT_MOBILE_PX = 90;
+export const ROBOT_HEIGHT_PATROL_PX = 64; // Fits the compact chapter-header patrol lane.
 // Medium-patrol ground speed in world units / s. On a 1080p viewport the
 // ortho unit maps to ~195 px, so medium ≈ 225 px/s — a deliberate robot pace.
 // The walk-clip timeScale is always set to the same multiplier, so step

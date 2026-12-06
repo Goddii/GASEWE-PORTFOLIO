@@ -113,9 +113,9 @@ export default function CaseFilesPage({ initialCaseSlug = null }) {
   };
 
   return (
-    <div className="space-y-8">
+    <div className="space-y-6">
       {/* Physical Sheet Header */}
-      <div className="flex flex-wrap items-center justify-between gap-3 pb-4 border-b border-white/[0.08] font-mono text-[11px] text-slate-400">
+      <div className="casefiles-header-band flex flex-wrap items-start justify-between gap-3 pb-4 border-b border-white/[0.08] font-mono text-xs font-medium text-slate-400">
         <div className="flex items-center gap-2">
           <span className="w-1.5 h-1.5 rounded-full bg-cyan-400" />
           <span className="text-cyan-300 font-semibold tracking-wider uppercase">
@@ -125,13 +125,12 @@ export default function CaseFilesPage({ initialCaseSlug = null }) {
         <div className="tracking-widest uppercase text-slate-500">
           INDEX // 06 PRODUCTION ARCHITECTURES
         </div>
-      </div>
-
-      {/* The production bench is an open page area, not a card: the single world
-          canvas shows through it and the computer sits behind the sheet. */}
-      <div className="world-anchor world-anchor--bench" data-world-anchor="casefiles" aria-hidden="true">
-        <span className="world-anchor__label">BENCH 02 // PRODUCTION ARCHIVE</span>
-        <span className="world-anchor__meta">LIVE CASE FEED</span>
+        <div
+          className="world-patrol-lane"
+          data-world-anchor="casefiles"
+          data-world-patrol="casefiles"
+          aria-hidden="true"
+        />
       </div>
 
       <AnimatePresence mode="wait">
@@ -352,7 +351,7 @@ export default function CaseFilesPage({ initialCaseSlug = null }) {
             animate={{ opacity: 1 }}
             exit={{ opacity: 0 }}
             transition={{ duration: prefersReducedMotion ? 0 : 0.25 }}
-            className="space-y-6"
+            className="space-y-5"
           >
             {/* Header Description & Filter Pills */}
             <Reveal>

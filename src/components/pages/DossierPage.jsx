@@ -40,7 +40,7 @@ export default function DossierPage({ onNavigate, motionOff = false }) {
   return (
     <div className="space-y-8 sm:space-y-12 w-full">
       {/* Physical Sheet Header Stamping */}
-      <div className="flex flex-wrap items-center justify-between gap-3 pb-5 border-b border-white/[0.08] font-mono text-[11px] text-slate-400">
+      <div className="world-patrol-band flex flex-wrap items-start justify-between gap-3 pb-5 border-b border-white/[0.08] font-mono text-xs font-medium text-slate-400">
         <div className="flex items-center gap-2.5">
           <span className="w-2 h-2 rounded-full bg-cyan-400 shadow-[0_0_8px_#00f0ff]" />
           <span className="text-cyan-300 font-semibold tracking-wider uppercase">
@@ -50,6 +50,7 @@ export default function DossierPage({ onNavigate, motionOff = false }) {
         <div className="tracking-widest uppercase text-slate-500">
           DOCUMENT SPECIFICATION // GASEWE-2026-SYS
         </div>
+        <div className="world-patrol-lane" data-world-patrol="dossier" aria-hidden="true" />
       </div>
 
       {/* Full-Width Telemetry Strip */}

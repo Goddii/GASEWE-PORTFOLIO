@@ -39,8 +39,8 @@ import {
 } from './robotActions';
 import {
   ROBOT_BASE_WALK_SPEED,
+  ROBOT_HEIGHT_PATROL_PX,
   ROBOT_HEIGHT_MOBILE_PX,
-  ROBOT_HEIGHT_PX,
   ROBOT_HERO_FEET_OFFSET_PX,
   ROBOT_HERO_FEET_OFFSET_MOBILE_PX,
   ROBOT_GROUND_MIN_TOP_PX,
@@ -507,17 +507,14 @@ export async function createWorld(host, onStatus) {
     return { r, center, bottom, width: r.width / pxPerUnit, height: r.height / pxPerUnit };
   };
 
-  // Fixed FEET line (px from the top) that the robot stands and patrols on.
-  // The model origin is at its feet. The line is measured from the top of the
-  // active page sheet so the full body sits in the page's hero band instead of
-  // being clipped by the sticky header. When the page scrolls past, the line
-  // clamps below the header so the character remains fully visible.
-  const heroLineHeightPx = () => worldState.isMobile ? ROBOT_HEIGHT_MOBILE_PX : ROBOT_HEIGHT_PX;
+  const heroLineHeightPx = () => (
+    worldState.isMobile ? ROBOT_HEIGHT_MOBILE_PX : ROBOT_HEIGHT_PATROL_PX
+  );
   const heroFeetOffsetPx = () => (
     worldState.isMobile ? ROBOT_HERO_FEET_OFFSET_MOBILE_PX : ROBOT_HERO_FEET_OFFSET_PX
   );
   const heroLineY = () => {
-    const anchor = stationAnchor();
+    const anchor = patrolAnchor() || stationAnchor();
     const page = world.rectFor('[data-world-corner]');
     // Walk on the floor of the page's hero station when one is present; that
     // is the reserved open band beside/behind the copy. Fall back to a fixed
@@ -686,9 +683,10 @@ export async function createWorld(host, onStatus) {
   let bubbleUntil = 0;
   let lastPatrolState = null;
   let lastBenchVisitAt = -Infinity;
+  let lastScaleTab = worldState.activeTab;
   resizeHeroScale = () => {
     if (!hero.ready) return;
-    const targetHeightPx = worldState.isMobile ? ROBOT_HEIGHT_MOBILE_PX : ROBOT_HEIGHT_PX;
+    const targetHeightPx = worldState.isMobile ? ROBOT_HEIGHT_MOBILE_PX : ROBOT_HEIGHT_PATROL_PX;
     hero.group.scale.setScalar(targetHeightPx / (hero.modelHeight * pxPerUnit));
     world.setFrame({ robotHeightPx: hero.modelHeight * hero.group.scale.y * pxPerUnit });
   };
@@ -1443,17 +1441,22 @@ export async function createWorld(host, onStatus) {
   let stationWasVisible = {};
 
   const stationAnchor = () => anchorBox(activeAnchorName());
+  const patrolAnchor = () => {
+    const r = world.rectFor(`[data-world-patrol="${worldState.activeTab}"]`);
+    return r ? { r } : null;
+  };
 
   const heroTarget = (anchor) => {
     const tab = activeAnchorName();
     const mobile = worldState.isMobile;
+    const targetAnchor = patrolAnchor() || anchor;
     const xPx = tab === 'dispatch'
-      ? anchor.r.right - (mobile ? 20 : 16)
+      ? targetAnchor.r.right - (mobile ? 20 : 16)
       : tab === 'casefiles'
-        ? anchor.r.left + anchor.r.width * 0.08
+        ? targetAnchor.r.left + targetAnchor.r.width * 0.08
         : tab === 'credentials'
-          ? anchor.r.left + anchor.r.width * 0.08
-          : anchor.r.left + anchor.r.width * 0.56;
+          ? targetAnchor.r.left + targetAnchor.r.width * 0.08
+          : targetAnchor.r.left + targetAnchor.r.width * 0.56;
     return toWorld(clamp(xPx, 18, vw - 18), heroLineY());
   };
 
@@ -2286,6 +2289,10 @@ export async function createWorld(host, onStatus) {
   };
 
   const updateStations = (dt, time) => {
+    if (worldState.activeTab !== lastScaleTab) {
+      lastScaleTab = worldState.activeTab;
+      resizeHeroScale();
+    }
     const anchor = stationAnchor();
     updateBench(anchor, dt, time);
     updateKeeper(anchor, dt, time);
@@ -2326,12 +2333,12 @@ export async function createWorld(host, onStatus) {
 
   const updateRobotPatrol = (dt) => {
     if (!hero.ready || worldState.transition) return;
-    const anchor = stationAnchor();
+    const anchor = patrolAnchor();
     if (!anchor) return;
 
-    const page = world.rectFor('[data-world-corner]') || { left: 0, right: vw };
-    const leftPx = clamp(page.left + ROBOT_PATROL_MARGIN_PX, 40, vw - 40);
-    const rightPx = clamp(page.right - ROBOT_PATROL_MARGIN_PX, 40, vw - 40);
+    const patrolArea = anchor.r;
+    const leftPx = clamp(patrolArea.left + ROBOT_PATROL_MARGIN_PX, 40, vw - 40);
+    const rightPx = clamp(patrolArea.right - ROBOT_PATROL_MARGIN_PX, 40, vw - 40);
     const groundY = heroLineY();
     const robotHeightPx = hero.modelHeight * hero.group.scale.y * pxPerUnit;
     // Screen position of the robot for cursor-proximity gating (Phase D).
@@ -2634,7 +2641,6 @@ export async function createWorld(host, onStatus) {
   };
 
   const ensureStation = (tab) => {
-    if (tab === 'casefiles') loadBench();
     if (tab === 'credentials') loadKeeper();
     if (tab === 'dispatch') loadDesk();
   };

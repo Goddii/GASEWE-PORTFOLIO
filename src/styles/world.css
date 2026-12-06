@@ -1,7 +1,7 @@
 /* ============================================================
    world.css — the single persistent field layer.
-   The canvas is above the dossier paper, below every card and
-   line of copy. That is what lets a unit walk behind the sheet.
+   The canvas moves forward only while a chapter's header patrol lane is
+   visible; the patrol stays hidden while its header is offscreen.
    ============================================================ */
 
 .world-layer {
@@ -10,6 +10,41 @@
   z-index: 6;
   pointer-events: none;
   overflow: hidden;
+  transition: opacity 180ms ease-out;
+}
+
+.world-layer--foreground {
+  z-index: 20;
+}
+
+.world-layer--paused {
+  opacity: 0;
+}
+
+.casefiles-header-band,
+.world-patrol-band {
+  position: relative;
+  min-height: 8.5rem;
+}
+
+.world-patrol-lane {
+  position: absolute;
+  top: 3.5rem;
+  right: clamp(15rem, 28%, 25rem);
+  bottom: 0.5rem;
+  left: clamp(15rem, 28%, 25rem);
+  pointer-events: none;
+}
+
+@media (max-width: 860px) {
+  .casefiles-header-band,
+  .world-patrol-band {
+    min-height: 0;
+  }
+
+  .world-patrol-lane {
+    display: none;
+  }
 }
 
 .world-layer__stage {

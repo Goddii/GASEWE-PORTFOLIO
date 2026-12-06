@@ -38,7 +38,7 @@ function WorldHUD() {
   const failed = snap.webgl === 'unavailable';
   const loading = snap.webgl === 'pending' || snap.webgl === 'loading';
   const station = snap.activeTab !== 'dossier' ? snap.stationStatus[snap.activeTab] : null;
-  const stationLabel = snap.activeTab === 'casefiles' ? 'BENCH' : snap.activeTab === 'credentials' ? 'KEEPER' : 'UPLINK';
+  const stationLabel = snap.activeTab === 'casefiles' ? 'INDEX' : snap.activeTab === 'credentials' ? 'KEEPER' : 'UPLINK';
 
   if (failed) {
     return (
@@ -399,16 +399,61 @@ function RuntimeHost() {
 }
 
 /**
- * Persistent, full-viewport world layer.
- * z-index sits above the dossier paper but below every card and line of copy,
- * so a station can move behind the sheet and still remain part of the page.
+ * Persistent, full-viewport world layer. The scene moves in front of page
+ * content only while the active chapter's header patrol lane is visible.
  */
 export default function WorldCanvas({ enabled }) {
+  const [activeTab, setActiveTab] = useState(worldState.activeTab);
+  const [patrolLaneVisible, setPatrolLaneVisible] = useState(false);
+  const [transitioning, setTransitioning] = useState(Boolean(worldState.transition));
+
+  useEffect(() => world.subscribe(({ activeTab: nextTab, transition }) => {
+    setActiveTab((currentTab) => currentTab === nextTab ? currentTab : nextTab);
+    setTransitioning(Boolean(transition));
+  }), []);
+
+  useEffect(() => {
+    if (typeof IntersectionObserver === 'undefined' || typeof MutationObserver === 'undefined') {
+      setPatrolLaneVisible(false);
+      return undefined;
+    }
+
+    let observedLane = null;
+    const intersectionObserver = new IntersectionObserver(([entry]) => {
+      setPatrolLaneVisible(entry.isIntersecting);
+    });
+    const observeLane = () => {
+      const lane = document.querySelector(`[data-world-patrol="${activeTab}"]`);
+      if (lane === observedLane) return;
+      if (observedLane) intersectionObserver.unobserve(observedLane);
+      observedLane = lane;
+      if (observedLane) intersectionObserver.observe(observedLane);
+      else setPatrolLaneVisible(false);
+    };
+    const mutationObserver = new MutationObserver(observeLane);
+    mutationObserver.observe(document.body, { childList: true, subtree: true });
+    observeLane();
+
+    return () => {
+      mutationObserver.disconnect();
+      intersectionObserver.disconnect();
+    };
+  }, [activeTab]);
+
   if (!enabled) return null;
+
+  const foregroundClass = !patrolLaneVisible || transitioning
+    ? 'world-layer--paused'
+    : activeTab === 'casefiles'
+      ? 'world-layer--foreground'
+      : '';
 
   return (
     <WorldBoundary>
-      <div className="world-layer" aria-hidden="true">
+      <div
+        className={`world-layer ${foregroundClass}`}
+        aria-hidden="true"
+      >
         <RuntimeHost />
       </div>
       <WorldHUD />

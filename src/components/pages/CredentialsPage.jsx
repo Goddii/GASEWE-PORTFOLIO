@@ -27,7 +27,7 @@ export default function CredentialsPage() {
   return (
     <div className="space-y-10 w-full">
       {/* Physical Sheet Header */}
-      <div className="flex flex-wrap items-center justify-between gap-3 pb-5 border-b border-white/[0.08] font-mono text-[11px] text-slate-400">
+      <div className="world-patrol-band flex flex-wrap items-start justify-between gap-3 pb-5 border-b border-white/[0.08] font-mono text-xs font-medium text-slate-400">
         <div className="flex items-center gap-2.5">
           <span className="w-2 h-2 rounded-full bg-cyan-400 shadow-[0_0_8px_#00f0ff]" />
           <span className="text-cyan-300 font-semibold tracking-wider uppercase">
@@ -37,6 +37,7 @@ export default function CredentialsPage() {
         <div className="tracking-widest uppercase text-slate-500">
           DOCUMENT RECORD // VERIFIED TRAJECTORY
         </div>
+        <div className="world-patrol-lane" data-world-patrol="credentials" aria-hidden="true" />
       </div>
 
       {/* Header with Title, PDF / Print Actions and records keeper */}
