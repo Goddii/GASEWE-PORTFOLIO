@@ -1,4 +1,4 @@
-import React, { useState, useCallback } from 'react';
+import React, { useState, useCallback, useEffect } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import IntroStage from './components/IntroStage';
 import DossierStage from './components/DossierStage';
@@ -21,7 +21,20 @@ import { DURATION, EASE } from './motion/tokens';
 export default function App() {
   const [showIntro, setShowIntro] = useState(true);
   const [hasOpened, setHasOpened] = useState(false);
+  const [theme, setTheme] = useState(
+    () => document.documentElement.dataset.theme === 'light' ? 'light' : 'dark'
+  );
   const { reducedMotion } = useMotionPreferences();
+
+  useEffect(() => {
+    document.documentElement.dataset.theme = theme;
+    document.documentElement.style.colorScheme = theme;
+    try {
+      window.localStorage.setItem('gasewe-theme', theme);
+    } catch (error) {
+      console.warn('Unable to save the selected color theme.', error);
+    }
+  }, [theme]);
 
   const handleIntroComplete = useCallback(() => {
     setShowIntro(false);
@@ -36,7 +49,7 @@ export default function App() {
   }, []);
 
   return (
-    <div className="relative w-full min-h-screen bg-[#0c0f12] text-slate-100 overflow-x-hidden">
+    <div className="app-shell relative w-full min-h-screen bg-[#0c0f12] text-slate-100 overflow-x-hidden">
       {/* 1. The Interactive Physical Dossier Stage (Always mounted & ready) */}
       <motion.div
         className="relative w-full min-h-screen"
@@ -50,7 +63,11 @@ export default function App() {
             : { duration: DURATION.cinematic, ease: EASE.outExpo }
         }
       >
-        <DossierStage onReplayIntro={handleReplayIntro} />
+        <DossierStage
+          onReplayIntro={handleReplayIntro}
+          theme={theme}
+          onToggleTheme={() => setTheme((current) => current === 'dark' ? 'light' : 'dark')}
+        />
       </motion.div>
 
       {/* 2. One persistent field world behind the cards, never a per-tab canvas */}

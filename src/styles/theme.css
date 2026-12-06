@@ -1,0 +1,275 @@
+:root[data-theme="light"] {
+  color-scheme: light;
+  background-color: #fff1d2;
+  --site-bg: #fff1d2;
+  --site-fg: #292a24;
+  --site-surface: #fff9ea;
+  --site-surface-raised: #f1ead6;
+  --site-border: rgba(41, 42, 36, 0.14);
+  --site-accent: #2f3e35;
+}
+
+:root[data-theme="light"] body {
+  background-color: var(--site-bg);
+  color: var(--site-fg);
+}
+
+:root[data-theme="light"] #root,
+:root[data-theme="light"] .app-shell {
+  background-color: var(--site-bg);
+  color: var(--site-fg);
+}
+
+:root[data-theme="light"] .dossier-stage {
+  background-color: var(--site-bg);
+  color: var(--site-fg);
+}
+
+:root[data-theme="light"] .dossier-stage__backdrop {
+  background-color: var(--site-bg);
+}
+
+:root[data-theme="light"] .dossier-stage__backdrop > img {
+  display: none;
+}
+
+:root[data-theme="light"] .dossier-stage__vignette {
+  background: radial-gradient(ellipse at center, transparent 45%, rgba(246, 240, 220, 0.45) 100%);
+}
+
+:root[data-theme="light"] .architectural-grid {
+  background-image:
+    linear-gradient(to right, rgba(47, 62, 53, 0.055) 1px, transparent 1px),
+    linear-gradient(to bottom, rgba(47, 62, 53, 0.055) 1px, transparent 1px);
+}
+
+:root[data-theme="light"] .world-layer__stage canvas {
+  filter: hue-rotate(42deg) saturate(0.72);
+  opacity: 0.58;
+}
+
+:root[data-theme="light"] .world-hud {
+  border-color: rgba(47, 62, 53, 0.2);
+  background: rgba(255, 249, 234, 0.9);
+  color: rgba(65, 68, 58, 0.78);
+}
+
+:root[data-theme="light"] .world-hud__dot {
+  background: #2f3e35;
+  box-shadow: 0 0 7px rgba(47, 62, 53, 0.55);
+}
+
+:root[data-theme="light"] .world-hud.is-loading {
+  color: #2f3e35;
+}
+
+:root[data-theme="light"] .robot-bubble {
+  border-color: rgba(47, 62, 53, 0.42);
+  background: rgba(255, 249, 234, 0.96);
+  color: #2f3e35;
+}
+
+:root[data-theme="light"] .robot-bubble::after {
+  border-color: rgba(47, 62, 53, 0.42);
+  background: rgba(255, 249, 234, 0.96);
+}
+
+:root[data-theme="light"] .world-anchor {
+  color: rgba(65, 68, 58, 0.62);
+}
+
+:root[data-theme="light"] .world-anchor::before,
+:root[data-theme="light"] .world-anchor::after {
+  border-color: rgba(47, 62, 53, 0.32);
+}
+
+:root[data-theme="light"] .world-anchor__label::before {
+  background: rgba(47, 62, 53, 0.8);
+  box-shadow: 0 0 7px rgba(47, 62, 53, 0.55);
+}
+
+:root[data-theme="light"] .world-anchor__meta {
+  color: rgba(65, 68, 58, 0.52);
+}
+
+:root[data-theme="light"] .dossier-stage [class*="bg-[#0c0f12]"] {
+  background-color: #fff1d2 !important;
+}
+
+:root[data-theme="light"] .dossier-stage [class*="bg-[#0c0f13]"],
+:root[data-theme="light"] .dossier-stage [class*="bg-[#0f1318]"],
+:root[data-theme="light"] .dossier-stage [class*="bg-[#101419]"],
+:root[data-theme="light"] .dossier-stage [class*="bg-[#14181f]"] {
+  background-color: #fff9ea !important;
+}
+
+:root[data-theme="light"] .dossier-stage [class*="bg-[#0e1217]"],
+:root[data-theme="light"] .dossier-stage [class*="bg-[#0f1217]"],
+:root[data-theme="light"] .dossier-stage [class*="bg-[#11151a]"],
+:root[data-theme="light"] .dossier-stage [class*="bg-[#161c24]"] {
+  background-color: #f1ead6 !important;
+}
+
+:root[data-theme="light"] .dossier-stage [class*="bg-[#12161d]"],
+:root[data-theme="light"] .dossier-stage [class*="bg-[#141a21]"],
+:root[data-theme="light"] .dossier-stage [class*="bg-[#1c232d]"] {
+  background-color: #e8dfc6 !important;
+}
+
+:root[data-theme="light"] .dossier-stage [class~="bg-slate-800/90"],
+:root[data-theme="light"] .dossier-stage [class~="bg-slate-800/80"],
+:root[data-theme="light"] .dossier-stage [class~="bg-slate-800"] {
+  background-color: #e8dfc6 !important;
+}
+
+:root[data-theme="light"] .dossier-stage [class~="hover:bg-slate-700/90"]:hover,
+:root[data-theme="light"] .dossier-stage [class~="hover:bg-slate-700/80"]:hover,
+:root[data-theme="light"] .dossier-stage [class~="hover:bg-slate-700"]:hover {
+  background-color: #dcd2b8 !important;
+}
+
+:root[data-theme="light"] .dossier-stage [class~="text-white"],
+:root[data-theme="light"] .dossier-stage [class~="text-slate-100"],
+:root[data-theme="light"] .dossier-stage [class~="text-slate-200"] {
+  color: #292a24 !important;
+}
+
+:root[data-theme="light"] .dossier-stage [class~="text-slate-300"] {
+  color: #41443a !important;
+}
+
+:root[data-theme="light"] .dossier-stage [class~="text-slate-400"],
+:root[data-theme="light"] .dossier-stage [class~="text-slate-500"] {
+  color: #626456 !important;
+}
+
+:root[data-theme="light"] .dossier-stage [class~="text-slate-600"],
+:root[data-theme="light"] .dossier-stage [class~="text-slate-700"] {
+  color: #747565 !important;
+}
+
+:root[data-theme="light"] .dossier-stage [class*="text-cyan-"] {
+  color: var(--site-accent) !important;
+}
+
+:root[data-theme="light"] .dossier-stage [class*="hover:text-cyan-"]:hover {
+  color: #253129 !important;
+}
+
+:root[data-theme="light"] .dossier-stage [class*="border-white/"] {
+  border-color: var(--site-border) !important;
+}
+
+:root[data-theme="light"] .dossier-stage [class*="border-cyan-"] {
+  border-color: rgba(47, 62, 53, 0.38) !important;
+}
+
+:root[data-theme="light"] .dossier-stage [class*="hover:border-cyan-"]:hover {
+  border-color: rgba(47, 62, 53, 0.68) !important;
+}
+
+:root[data-theme="light"] .dossier-stage [class~="bg-cyan-400"] {
+  background-color: var(--site-accent) !important;
+}
+
+:root[data-theme="light"] .dossier-stage [class~="bg-cyan-400/15"],
+:root[data-theme="light"] .dossier-stage [class~="bg-cyan-500/10"],
+:root[data-theme="light"] .dossier-stage [class~="bg-cyan-500/15"],
+:root[data-theme="light"] .dossier-stage [class~="bg-cyan-500/20"],
+:root[data-theme="light"] .dossier-stage [class~="bg-cyan-950/15"],
+:root[data-theme="light"] .dossier-stage [class~="bg-cyan-950/20"] {
+  background-color: rgba(47, 62, 53, 0.12) !important;
+}
+
+:root[data-theme="light"] .dossier-stage [class~="bg-cyan-400/60"] {
+  background-color: rgba(47, 62, 53, 0.6) !important;
+}
+
+:root[data-theme="light"] .dossier-stage [class~="bg-cyan-950/80"] {
+  background-color: #e8dfc6 !important;
+}
+
+:root[data-theme="light"] .dossier-stage [class~="hover:bg-cyan-400"]:hover {
+  background-color: #253129 !important;
+}
+
+:root[data-theme="light"] .dossier-stage [class~="hover:bg-cyan-500/25"]:hover {
+  background-color: rgba(47, 62, 53, 0.2) !important;
+}
+
+:root[data-theme="light"] .dossier-stage button[class~="bg-cyan-500"],
+:root[data-theme="light"] .dossier-stage a[class~="bg-cyan-500"] {
+  background-color: var(--site-accent) !important;
+  color: #fff9ea !important;
+}
+
+:root[data-theme="light"] .dossier-stage button[class~="bg-cyan-500"]:hover,
+:root[data-theme="light"] .dossier-stage a[class~="bg-cyan-500"]:hover {
+  background-color: #253129 !important;
+  color: #fff9ea !important;
+}
+
+:root[data-theme="light"] .dossier-stage [class*="bg-white/"] {
+  background-color: rgba(47, 62, 53, 0.045) !important;
+}
+
+:root[data-theme="light"] .dossier-stage [class*="selection:bg-cyan-"]::selection {
+  background-color: rgba(47, 62, 53, 0.2);
+  color: #292a24;
+}
+
+.theme-toggle {
+  display: inline-flex;
+  min-height: 2.75rem;
+  align-items: center;
+  gap: 0.375rem;
+  padding: 0 0.75rem;
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  border-radius: 0.25rem;
+  background: rgba(255, 255, 255, 0.02);
+  color: #cbd5e1;
+  font-family: "IBM Plex Mono", monospace;
+  font-size: 0.75rem;
+  cursor: pointer;
+  transition: color 150ms ease, border-color 150ms ease, background-color 150ms ease;
+}
+
+.theme-toggle:hover,
+.theme-toggle:focus-visible {
+  border-color: rgba(0, 240, 255, 0.4);
+  color: #67e8f9;
+}
+
+:root[data-theme="light"] .theme-toggle {
+  border-color: var(--site-border);
+  background: rgba(47, 62, 53, 0.045);
+  color: #41443a;
+}
+
+:root[data-theme="light"] .theme-toggle:hover,
+:root[data-theme="light"] .theme-toggle:focus-visible {
+  border-color: var(--site-accent);
+  background: rgba(47, 62, 53, 0.1);
+  color: #253129;
+}
+
+:root[data-theme="light"] :focus-visible {
+  outline-color: var(--site-accent);
+}
+
+:root[data-theme="light"] ::selection {
+  background: rgba(47, 62, 53, 0.2);
+  color: #292a24;
+}
+
+:root[data-theme="light"] ::-webkit-scrollbar-track {
+  background: #fff1d2;
+}
+
+:root[data-theme="light"] ::-webkit-scrollbar-thumb {
+  background: rgba(41, 42, 36, 0.22);
+}
+
+:root[data-theme="light"] ::-webkit-scrollbar-thumb:hover {
+  background: rgba(47, 62, 53, 0.55);
+}

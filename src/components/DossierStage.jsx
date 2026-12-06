@@ -19,7 +19,7 @@ import { modelCredits } from '../data/modelCredits';
  * - Staggered physical index tabs and lower folder pocket sleeve.
  * - Strict technical cyan (#00f0ff) and dark slate (#0c0f12 / #14181f) palette.
  */
-export default function DossierStage({ onReplayIntro }) {
+export default function DossierStage({ onReplayIntro, theme, onToggleTheme }) {
   const [activeTab, setActiveTab] = useState('dossier');
   const [requestedCaseSlug, setRequestedCaseSlug] = useState(null);
   const [pageTurnKey, setPageTurnKey] = useState(0);
@@ -145,7 +145,7 @@ export default function DossierStage({ onReplayIntro }) {
   return (
     <div
       {...pointerProps}
-      className="relative min-h-screen w-full bg-[#0c0f12] text-slate-100 flex flex-col justify-between selection:bg-cyan-500/30 selection:text-cyan-200 overflow-x-hidden"
+      className="dossier-stage relative min-h-screen w-full bg-[#0c0f12] text-slate-100 flex flex-col justify-between selection:bg-cyan-500/30 selection:text-cyan-200 overflow-x-hidden"
     >
       
       {/* ============================================================
@@ -153,7 +153,7 @@ export default function DossierStage({ onReplayIntro }) {
           ============================================================ */}
       <div
         ref={backdropRef}
-        className={`fixed inset-0 pointer-events-none z-0 overflow-hidden bg-[#0c0f12] depth depth--backdrop ${prefersReducedMotion ? '' : 'depth--slide'}`}
+        className={`dossier-stage__backdrop fixed inset-0 pointer-events-none z-0 overflow-hidden bg-[#0c0f12] depth depth--backdrop ${prefersReducedMotion ? '' : 'depth--slide'}`}
       >
         {/* Authentic high-res render of the open dossier interior */}
         <img
@@ -165,13 +165,7 @@ export default function DossierStage({ onReplayIntro }) {
         {/* Architectural cutting mat blueprint grid */}
         <div className="absolute inset-0 architectural-grid opacity-25" />
         {/* Vignette edge blending */}
-        <div
-          className="absolute inset-0"
-          style={{
-            background:
-              'radial-gradient(ellipse at center, transparent 35%, rgba(12,15,18,0.85) 92%)',
-          }}
-        />
+        <div className="dossier-stage__vignette absolute inset-0" />
       </div>
 
       {/* ============================================================
@@ -210,6 +204,17 @@ export default function DossierStage({ onReplayIntro }) {
             >
               <span>↺</span>
               <span className="hidden sm:inline">Replay Intro</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={onToggleTheme}
+              aria-label={`Switch to ${theme === 'dark' ? 'light' : 'dark'} color theme`}
+              title={`Switch to ${theme === 'dark' ? 'light' : 'dark'} color theme`}
+              className="theme-toggle"
+            >
+              <span aria-hidden="true">{theme === 'dark' ? '☼' : '◐'}</span>
+              <span className="hidden sm:inline">{theme === 'dark' ? 'LIGHT MODE' : 'DARK MODE'}</span>
             </button>
 
             <button
@@ -318,9 +323,8 @@ export default function DossierStage({ onReplayIntro }) {
 
           {/* PHYSICAL DOSSIER CHAMBER & FULL-WIDTH ACTIVE SHEET */}
           <div className="relative w-full rounded-b-2xl rounded-tr-2xl border border-white/[0.12] shadow-[0_30px_90px_rgba(0,0,0,0.95)] p-2 sm:p-5 md:p-7 min-h-[640px]">
-            {/* The paper itself sits under the persistent world. Content above it
-                is z-10, so stations pass behind cards and copy but remain visible
-                in the open page areas. */}
+            {/* The paper itself sits under the persistent world. On Case Files,
+                the transparent sentry scene moves in front of the project cards. */}
             <div className="absolute inset-0 rounded-b-2xl rounded-tr-2xl bg-[#0f1318]/96 pointer-events-none" aria-hidden="true" />
 
             {/* Dossier Interior Technical Graphic Accents */}

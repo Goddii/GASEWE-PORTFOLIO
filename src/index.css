@@ -2,6 +2,7 @@
 @import "./styles/mobile.css";
 @import "./styles/motion-system.css";
 @import "./styles/world.css";
+@import "./styles/theme.css";
 
 @tailwind base;
 @tailwind components;
@@ -10,6 +11,8 @@
 :root {
   color-scheme: dark;
   background-color: #0c0f12;
+  --site-bg: #0c0f12;
+  --site-fg: #e2e8f0;
 
   --id-accent: #00f0ff;
   --id-font-mono: 'IBM Plex Mono', monospace;
@@ -26,8 +29,8 @@
 body {
   margin: 0;
   padding: 0;
-  background-color: #0c0f12;
-  color: #e2e8f0;
+  background-color: var(--site-bg);
+  color: var(--site-fg);
   font-family: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
   overflow-x: hidden;
   -webkit-font-smoothing: antialiased;
